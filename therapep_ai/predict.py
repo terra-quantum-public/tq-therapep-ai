@@ -103,7 +103,7 @@ def predict_sequences(
 def main():
     parser = argparse.ArgumentParser(description="Predict peptide functions")
     parser.add_argument("input", type=str, help="Input FASTA file")
-    parser.add_argument("--model-path", type=str, default="models/model.pt", help="Path to trained model")
+    parser.add_argument("--model-path", type=str, default="models/finetuned_v10.pt", help="Path to trained model")
     parser.add_argument("--threshold", type=float, default=0.5, help="Classification threshold")
     parser.add_argument("--output", type=str, default=None, help="Output CSV file (default: stdout)")
     parser.add_argument("--top-k", type=int, default=None, help="Show top K predictions per sequence (ignores threshold)")

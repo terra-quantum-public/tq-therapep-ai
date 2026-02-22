@@ -11,12 +11,49 @@ pixi install                    # CPU only
 pixi install -e cuda            # With GPU support (CUDA 12)
 ```
 
+## Data
+
+The training data is split into three CSV files under `data/`:
+
+```
+data/
+    train.csv       # 131,947 sequences (training set)
+    val.csv         # 16,457 sequences (validation set)
+    test.csv        # 16,537 sequences (test set)
+```
+
+Each CSV has the following columns:
+
+| Column | Description |
+|--------|-------------|
+| `Sequence` | Amino acid sequence (e.g., `GIGKFLHSAKKFGK`) |
+| `Label encoding` | Binary vector of length 49 as a Python list string (e.g., `[1, 0, 0, ..., 1]`) |
+| `is_therapeutic` | `True` for positive (TheraPepDB) sequences, `False` for synthetic negatives |
+| `source` | Origin of the sequence (`TheraPepDB`, `synthetic_uniform`, `synthetic_markov`, etc.) |
+| `Length` | Sequence length |
+| `negative_type` | Type of negative generation method (empty for positives) |
+
+The dataset contains positive therapeutic peptides from TheraPepDB and synthetic negative sequences generated using several strategies (uniform random, Markov chain, position-dependent Markov, class-frequency sampling). Negatives are non-shuffled to better approximate real non-therapeutic sequences.
+
+### Generating Custom Negatives
+
+To generate a new set of negative sequences with different types or ratios:
+
+```bash
+PYTHONPATH=. pixi run python scripts/gen_negatives_configurable.py \
+    --types uniform,markov,position_markov,class_frequency \
+    --ratio 2.0 \
+    --output data/custom_negatives/
+```
+
+This requires `data/peptide_statistics.json` (precomputed sequence statistics) and `data/main.xlsx` (original TheraPepDB data).
+
 ## Inference
 
 Predict therapeutic functions for peptide sequences in a FASTA file:
 
 ```bash
-pixi run predict input.fasta --model-path models/model.pt
+pixi run predict input.fasta --model-path models/finetuned_v10.pt
 ```
 
 Options:
@@ -35,46 +72,48 @@ KWKLFKKIEKVGQNIRDGIIKAGPAVAVVGQATQIAK
 
 ## Training
 
-Train a new model from a CSV dataset with columns `Sequence` and `Label encoding` (binary vector of length 49):
+### Reproducing finetuned_v10
+
+This is the exact command used to train the `finetuned_v10` model:
 
 ```bash
-# Single CSV (auto-split into train/val/test)
-pixi run -e cuda train \
-    --data data/combined_dataset.csv \
-    --model cnn --enhanced \
-    --kernel-sizes 3,5,7,9 --fc-dims 1024,512 \
-    --dropout 0.1 --class-weights very_low \
-    --random-position --n-models 5 \
-    --data-seed 42 --epochs 80 --patience 10 \
-    --output outputs/model.pt
-
-# Pre-split data
 pixi run -e cuda train \
     --train-data data/train.csv \
     --val-data data/val.csv \
     --test-data data/test.csv \
-    --model cnn --enhanced \
+    --model cnn --enhanced --periodic \
     --kernel-sizes 3,5,7,9 --fc-dims 1024,512 \
     --dropout 0.1 --class-weights very_low \
     --random-position --n-models 5 \
-    --epochs 80 --patience 10 \
-    --output outputs/model.pt
+    --data-seed 42 --epochs 80 --patience 10 \
+    --output outputs/finetuned_v10.pt
 ```
 
-Key flags:
-- `--enhanced` - Use 34-dim encoding (one-hot + physicochemical properties)
-- `--kernel-sizes 3,5,7,9` - Multi-scale CNN kernels
-- `--fc-dims 1024,512` - Fully connected layer dimensions
-- `--n-models 5` - Train a 5-model ensemble
-- `--class-weights very_low` - Balance Micro/Macro F1
-- `--random-position` - Data augmentation for position invariance
+The model converged at epoch 49 with early stopping on validation F1.
+
+### Key training flags
+
+| Flag | Value | Description |
+|------|-------|-------------|
+| `--enhanced` | | 34-dim encoding: 20 amino acid one-hot + 14 physicochemical properties |
+| `--periodic` | | Circular padding (treats sequence as periodic) |
+| `--kernel-sizes` | `3,5,7,9` | Multi-scale CNN kernels for pattern detection |
+| `--fc-dims` | `1024,512` | Fully connected layer dimensions |
+| `--dropout` | `0.1` | Dropout rate |
+| `--n-models` | `5` | 5-model ensemble (jointly trained) |
+| `--class-weights` | `very_low` | sqrt(neg/pos) dampening with cap=2, balances Micro/Macro F1 |
+| `--random-position` | | Data augmentation: random circular shift of input position |
+| `--data-seed` | `42` | Reproducible data split |
 
 ## Evaluation
 
-Evaluate a trained model:
+Evaluate a trained model on the test set:
 
 ```bash
-pixi run evaluate --model outputs/model.pt --data data/combined_dataset.csv
+pixi run evaluate \
+    --model-path outputs/finetuned_v10.pt \
+    --data data/test.csv \
+    --split test
 ```
 
 ## Model Architecture
@@ -95,6 +134,9 @@ therapep_ai/
     evaluate.py       # Model evaluation with CLI
     postprocess.py    # Hierarchical label filtering
     motifs.py         # Motif vocabulary (optional, for motif-aware training)
+    statistics/       # Peptide statistics and negative sequence generation
+scripts/
+    gen_negatives_configurable.py  # Generate custom negative datasets
 pixi.toml             # Dependencies and tasks
 ```
 

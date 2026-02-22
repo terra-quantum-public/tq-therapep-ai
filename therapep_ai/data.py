@@ -724,7 +724,7 @@ class PeptideDataset(Dataset):
 
 
 def load_data(
-    data_path: str | Path = "data/combined_dataset.csv",
+    data_path: str | Path = "data/train.csv",
     test_size: float = 0.1,
     val_size: float = 0.1,
     random_state: int = 42

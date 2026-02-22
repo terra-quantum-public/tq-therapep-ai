@@ -126,7 +126,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=50)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=1e-3)
-    parser.add_argument("--output", type=str, default="outputs/model.pt", help="Output model path")
+    parser.add_argument("--output", type=str, default="models/model.pt", help="Output model path")
     parser.add_argument("--checkpoint-every", type=int, default=5, help="Save checkpoint every N epochs")
     parser.add_argument("--metrics-file", type=str, default="outputs/metrics.json", help="Output metrics JSON file")
     parser.add_argument("--resume", type=str, default=None, help="Resume training from checkpoint path")
