@@ -32,18 +32,22 @@ poetry source add pytorch-cu124 https://download.pytorch.org/whl/cu124
 poetry add therapep-ai torch
 ```
 
+## Assets
+
+Download the following files from the [GitHub releases page](https://github.com/terra-quantum-public/therapep-ai/releases/tag/assets) and place them at the suggested paths:
+
+| File | Description | Suggested path |
+|------|-------------|----------------|
+| `train.csv` | Training split (131,947 sequences) | `data/train.csv` |
+| `val.csv` | Validation split (16,457 sequences) | `data/val.csv` |
+| `test.csv` | Test split (16,537 sequences) | `data/test.csv` |
+| `positive-sequences.xlsx` | TheraPepDB positive sequences | `data/positive-sequences.xlsx` |
+| `peptide_statistics.json` | Precomputed sequence statistics for negative generation | `data/peptide_statistics.json` |
+| `finetuned_v10_sparse.pt` | Pretrained model checkpoint | `models/finetuned_v10_sparse.pt` |
+
 ## Data
 
-The training data is split into three CSV files under `data/`:
-
-```
-data/
-    train.csv       # 131,947 sequences (training set)
-    val.csv         # 16,457 sequences (validation set)
-    test.csv        # 16,537 sequences (test set)
-```
-
-Each CSV has the following columns:
+Each CSV (`train.csv`, `val.csv`, `test.csv`) has the following columns:
 
 | Column | Description |
 |--------|-------------|
@@ -66,7 +70,7 @@ therapep-ai gen-negatives \
     --ratio 2.0 \
     --output data/custom_negatives/ \
     --statistics data/peptide_statistics.json \
-    --positive-data data/main.xlsx
+    --positive-data data/positive-sequences.xlsx
 ```
 
 ## Inference
@@ -74,7 +78,7 @@ therapep-ai gen-negatives \
 Predict therapeutic functions for peptide sequences in a FASTA file:
 
 ```bash
-therapep-ai predict input.fasta --model-path models/finetuned_v10.pt
+therapep-ai predict input.fasta --model-path models/finetuned_v10_sparse.pt
 ```
 
 Options:
@@ -132,7 +136,7 @@ Evaluate a trained model on the test set:
 
 ```bash
 therapep-ai evaluate \
-    --model-path outputs/finetuned_v10.pt \
+    --model-path models/finetuned_v10_sparse.pt \
     --data data/test.csv \
     --split test
 ```
