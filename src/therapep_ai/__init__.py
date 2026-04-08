@@ -3,7 +3,9 @@
 
 """TheraPep-AI: Therapeutic peptide function prediction from sequences."""
 
-__version__ = "0.1.0"
+from importlib import metadata
+
+VERSION = metadata.version("therapep-ai")
 
 from .model import *
 from .data import *

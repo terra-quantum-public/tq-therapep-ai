@@ -7,29 +7,23 @@ Multi-label classification of therapeutic peptide functions from amino acid sequ
 ### CPU
 
 ```bash
-pip install therapep-ai --extra-index-url https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple
+pip install "therapep-ai[cpu]" --extra-index-url https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple
 ```
 
 ### GPU (CUDA 12.4)
 
 **pip**
 ```bash
-pip install torch --index-url https://download.pytorch.org/whl/cu124
-pip install therapep-ai --extra-index-url https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple
-```
-
-**uv**
-```bash
-uv pip install therapep-ai \
+pip install "therapep-ai[gpu]" \
     --extra-index-url https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple \
     --extra-index-url https://download.pytorch.org/whl/cu124
 ```
 
-**poetry**
+**uv**
 ```bash
-poetry source add tq-public https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple
-poetry source add pytorch-cu124 https://download.pytorch.org/whl/cu124
-poetry add therapep-ai torch
+uv pip install "therapep-ai[gpu]" \
+    --extra-index-url https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple \
+    --extra-index-url https://download.pytorch.org/whl/cu124
 ```
 
 ## Assets
