@@ -2,13 +2,34 @@
 
 Multi-label classification of therapeutic peptide functions from amino acid sequences. Trained on the [TheraPepDB](https://github.com/dahuilangda/TheraPepDB) dataset (54,655 therapeutic peptides, 49 functional categories).
 
-## Setup
+## Installation
 
-Requires [Pixi](https://pixi.sh) (conda-based package manager).
+### CPU
 
 ```bash
-pixi install                    # CPU only
-pixi install -e cuda            # With GPU support (CUDA 12)
+pip install therapep-ai --extra-index-url https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple
+```
+
+### GPU (CUDA 12.4)
+
+**pip**
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cu124
+pip install therapep-ai --extra-index-url https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple
+```
+
+**uv**
+```bash
+uv pip install therapep-ai \
+    --extra-index-url https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple \
+    --extra-index-url https://download.pytorch.org/whl/cu124
+```
+
+**poetry**
+```bash
+poetry source add tq-public https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple
+poetry source add pytorch-cu124 https://download.pytorch.org/whl/cu124
+poetry add therapep-ai torch
 ```
 
 ## Data
@@ -40,20 +61,20 @@ The dataset contains positive therapeutic peptides from TheraPepDB and synthetic
 To generate a new set of negative sequences with different types or ratios:
 
 ```bash
-PYTHONPATH=. pixi run python scripts/gen_negatives_configurable.py \
+therapep-ai gen-negatives \
     --types uniform,markov,position_markov,class_frequency \
     --ratio 2.0 \
-    --output data/custom_negatives/
+    --output data/custom_negatives/ \
+    --statistics data/peptide_statistics.json \
+    --positive-data data/main.xlsx
 ```
-
-This requires `data/peptide_statistics.json` (precomputed sequence statistics) and `data/main.xlsx` (original TheraPepDB data).
 
 ## Inference
 
 Predict therapeutic functions for peptide sequences in a FASTA file:
 
 ```bash
-pixi run predict input.fasta --model-path models/finetuned_v10.pt
+therapep-ai predict input.fasta --model-path models/finetuned_v10.pt
 ```
 
 Options:
@@ -77,7 +98,7 @@ KWKLFKKIEKVGQNIRDGIIKAGPAVAVVGQATQIAK
 This is the exact command used to train the `finetuned_v10` model:
 
 ```bash
-pixi run -e cuda train \
+therapep-ai train \
     --train-data data/train.csv \
     --val-data data/val.csv \
     --test-data data/test.csv \
@@ -110,7 +131,7 @@ The model converged at epoch 49 with early stopping on validation F1.
 Evaluate a trained model on the test set:
 
 ```bash
-pixi run evaluate \
+therapep-ai evaluate \
     --model-path outputs/finetuned_v10.pt \
     --data data/test.csv \
     --split test
@@ -125,19 +146,22 @@ Available architectures: `cnn`, `cnn-seq`, `cnn-dilated`, `cnn-attn`, `cnn-2d`, 
 ## Project Structure
 
 ```
-therapep_ai/
-    __init__.py       # Package metadata
-    data.py           # Amino acid encoding, data loading, dataloaders
-    model.py          # All model architectures
-    train.py          # Training loop with CLI
-    predict.py        # FASTA inference with CLI
-    evaluate.py       # Model evaluation with CLI
-    postprocess.py    # Hierarchical label filtering
-    motifs.py         # Motif vocabulary (optional, for motif-aware training)
-    statistics/       # Peptide statistics and negative sequence generation
-scripts/
-    gen_negatives_configurable.py  # Generate custom negative datasets
-pixi.toml             # Dependencies and tasks
+src/
+    therapep_ai/
+        __init__.py       # Package exports
+        data.py           # Amino acid encoding, data loading, dataloaders
+        model.py          # All model architectures
+        train.py          # Training loop
+        predict.py        # FASTA inference
+        evaluate.py       # Model evaluation
+        postprocess.py    # Hierarchical label filtering
+        motifs.py         # Motif vocabulary (optional, for motif-aware training)
+        statistics/       # Peptide statistics and negative sequence generation
+        cli/
+            train.py          # CLI entrypoint: train
+            predict.py        # CLI entrypoint: predict
+            evaluate.py       # CLI entrypoint: evaluate
+            gen_negatives.py  # CLI entrypoint: gen-negatives
 ```
 
 ## License

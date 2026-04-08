@@ -5,7 +5,7 @@ Generate negative sequences with configurable types and ratios.
 Used for ablation studies and dataset experiments.
 
 Usage:
-    python scripts/gen_negatives_configurable.py --types uniform,markov --ratio 2.0 --output data/experiments/test/
+    therapep-ai gen-negatives --types uniform,markov --ratio 2.0 --output data/experiments/test/
 
 Available types: uniform, markov, position_markov, class_frequency, perturbed
 """
@@ -15,18 +15,13 @@ from pathlib import Path
 
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-from therapep_ai.statistics import PeptideStatistics, generate_mixed_negative_set
+from .. import PeptideStatistics, generate_mixed_negative_set
 
 
 VALID_TYPES = ["uniform", "markov", "position_markov", "class_frequency", "perturbed"]
 
 
-def main():
-    parser = argparse.ArgumentParser(
-        description="Generate negative dataset with configurable types and ratios"
-    )
+def add_arguments(parser: argparse.ArgumentParser):
     parser.add_argument(
         "--types",
         type=str,
@@ -57,8 +52,21 @@ def main():
         default=42,
         help="Random seed for reproducibility"
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--statistics",
+        type=str,
+        default="data/peptide_statistics.json",
+        help="Path to peptide statistics JSON (default: data/peptide_statistics.json)"
+    )
+    parser.add_argument(
+        "--positive-data",
+        type=str,
+        default="data/main.xlsx",
+        help="Path to positive sequences Excel file (default: data/main.xlsx)"
+    )
 
+
+def run(args: argparse.Namespace):
     # Parse and validate types
     types = [t.strip() for t in args.types.split(",")]
     for t in types:
@@ -73,13 +81,13 @@ def main():
 
     # Load statistics
     print("Loading peptide statistics...")
-    stats = PeptideStatistics.load("data/peptide_statistics.json")
+    stats = PeptideStatistics.load(args.statistics)
     n_positive = stats.cumulative.sample_count
     print(f"  Positive samples: {n_positive}")
 
     # Load positive sequences for collision checking and perturbation
     print("Loading positive sequences...")
-    pos_df = pd.read_excel("data/main.xlsx")
+    pos_df = pd.read_excel(args.positive_data)
     pos_df = pos_df[pos_df["Is_natural_peptide"] == True]
     positive_sequences = set(pos_df["Sequence"].values)
     positive_list = list(positive_sequences)
@@ -124,6 +132,14 @@ def main():
     print(df["source"].value_counts().to_string())
     print(f"\nLength: min={df['Length'].min()}, max={df['Length'].max()}, mean={df['Length'].mean():.1f}")
     print(f"\nOutput: {output_path}")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Generate negative dataset with configurable types and ratios"
+    )
+    add_arguments(parser)
+    run(parser.parse_args())
 
 
 if __name__ == "__main__":

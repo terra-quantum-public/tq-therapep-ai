@@ -4,9 +4,8 @@ data/
 # Training outputs
 outputs/
 
-# Pixi
-.pixi/
-pixi.lock
+# UV
+.venv
 
 # Python
 __pycache__/
@@ -18,3 +17,4 @@ __pycache__/
 # IDE
 .claude/
 .vscode/
+.idea

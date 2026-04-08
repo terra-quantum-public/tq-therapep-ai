@@ -1,10 +1,11 @@
 # Copyright (c) 2025 Roman Ellerbrock
 # All rights reserved.
 
-"""Training script for peptide function prediction."""
+"""CLI entrypoint for training the peptide function predictor."""
 
 import argparse
 import json
+import random
 from pathlib import Path
 
 import numpy as np
@@ -12,113 +13,21 @@ import torch
 import torch.nn as nn
 from torch.optim import AdamW
 from torch.optim.lr_scheduler import ReduceLROnPlateau
-from sklearn.metrics import f1_score
 from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TimeElapsedColumn, MofNCompleteColumn
 from rich.table import Table
 from rich.console import Console
 from rich.panel import Panel
 
+from ..data import load_data, load_split_data, create_dataloaders, get_encoding_dim, get_dataset_info
+from ..model import get_model, MultiModel
+from ..motifs import MotifVocabulary, create_motif_dataloaders
+from ..train import train_epoch, validate
+
 console = Console()
 
-from .data import load_data, load_split_data, create_dataloaders, get_encoding_dim, get_dataset_info
-from .model import get_model, MultiModel
-from .motifs import MotifVocabulary, create_motif_dataloaders
 
-
-def train_epoch(
-    model: nn.Module,
-    train_loader,
-    criterion: nn.Module,
-    optimizer: torch.optim.Optimizer,
-    device: torch.device,
-    is_multimodel: bool = False,
-    progress: Progress = None,
-    task_id: int = None
-) -> float:
-    """Train for one epoch."""
-    model.train()
-    total_loss = 0.0
-
-    for i, (sequences, labels) in enumerate(train_loader):
-        sequences = sequences.to(device)
-        labels = labels.to(device)
-
-        optimizer.zero_grad()
-
-        if is_multimodel:
-            # Use compute_loss for MultiModel to get independent losses per model
-            loss = model.compute_loss(sequences, labels, criterion)
-        else:
-            outputs = model(sequences)
-            loss = criterion(outputs, labels)
-
-        # Add L1 regularization if model supports it (e.g., PeptideCNNSparse)
-        if hasattr(model, 'get_l1_loss'):
-            loss = loss + model.get_l1_loss()
-
-        loss.backward()
-        optimizer.step()
-
-        total_loss += loss.item()
-
-        if progress and task_id is not None:
-            progress.update(task_id, advance=1)
-
-    return total_loss / len(train_loader)
-
-
-def validate(
-    model: nn.Module,
-    val_loader,
-    criterion: nn.Module,
-    device: torch.device
-) -> tuple[float, float, float, float]:
-    """Validate the model.
-
-    Returns:
-        Tuple of (loss, accuracy, micro_f1, macro_f1)
-    """
-    model.eval()
-    total_loss = 0.0
-    correct = 0
-    total = 0
-    all_predictions = []
-    all_labels = []
-
-    with torch.no_grad():
-        for sequences, labels in val_loader:
-            sequences = sequences.to(device)
-            labels = labels.to(device)
-
-            outputs = model(sequences)
-            loss = criterion(outputs, labels)
-            total_loss += loss.item()
-
-            # Calculate accuracy (threshold at 0.5, apply sigmoid first)
-            probs = torch.sigmoid(outputs)
-            predictions = (probs > 0.5).float()
-            correct += (predictions == labels).sum().item()
-            total += labels.numel()
-
-            # Collect for F1 computation
-            all_predictions.append(predictions.cpu().numpy())
-            all_labels.append(labels.cpu().numpy())
-
-    avg_loss = total_loss / len(val_loader)
-    accuracy = correct / total
-
-    # Compute F1 scores
-    y_pred = np.vstack(all_predictions)
-    y_true = np.vstack(all_labels)
-    micro_f1 = f1_score(y_true, y_pred, average='micro', zero_division=0)
-    macro_f1 = f1_score(y_true, y_pred, average='macro', zero_division=0)
-
-    return avg_loss, accuracy, micro_f1, macro_f1
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Train peptide function predictor")
-    parser.add_argument("--data", type=str, default=None, help="Path to combined data file (will be split using --data-seed)")
+def add_arguments(parser: argparse.ArgumentParser):
+    parser.add_argument("--data", type=str, default="data/combined_dataset.csv", help="Path to combined data file (will be split using --data-seed)")
     parser.add_argument("--train-data", type=str, default=None, help="Path to pre-split training data CSV")
     parser.add_argument("--val-data", type=str, default=None, help="Path to pre-split validation data CSV")
     parser.add_argument("--test-data", type=str, default=None, help="Path to pre-split test data CSV (optional)")
@@ -128,6 +37,8 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--output", type=str, default="models/model.pt", help="Output model path")
     parser.add_argument("--checkpoint-every", type=int, default=5, help="Save checkpoint every N epochs")
+    parser.add_argument("--checkpoint-dir", type=str, default="outputs/checkpoints",
+                        help="Directory for epoch checkpoints (default: outputs/checkpoints)")
     parser.add_argument("--metrics-file", type=str, default="outputs/metrics.json", help="Output metrics JSON file")
     parser.add_argument("--resume", type=str, default=None, help="Resume training from checkpoint path")
     # CNN architecture hyperparameters
@@ -208,15 +119,15 @@ def main():
                         help="Minimum motif length (default: 4)")
     parser.add_argument("--motif-max-length", type=int, default=10,
                         help="Maximum motif length (default: 10)")
-    args = parser.parse_args()
 
+
+def run(args: argparse.Namespace):
     # Parse kernel sizes, FC dims, and dilations
     args.kernel_sizes = tuple(int(k) for k in args.kernel_sizes.split(","))
     args.fc_dims = tuple(int(d) for d in args.fc_dims.split(","))
     args.dilations = tuple(int(d) for d in args.dilations.split(","))
 
     # Generate model seed if not provided (data seed has default of 42)
-    import random
     if args.seed is None:
         args.seed = random.randint(0, 2**32 - 1)
         console.print(f"[dim]Generated model seed: {args.seed}[/dim]")
@@ -267,14 +178,10 @@ def main():
             console.print(f"[dim]Using pre-split data: train={args.train_data}, val={args.val_data}[/dim]")
             if args.test_data:
                 console.print(f"[dim]Test data: {args.test_data}[/dim]")
-        elif args.data:
+        else:
             # Use combined file with splitting
             train_df, val_df, test_df = load_data(args.data, random_state=args.data_seed)
             console.print(f"[dim]Data split seed: {args.data_seed}[/dim]")
-        else:
-            # Default to combined dataset
-            train_df, val_df, test_df = load_data("data/combined_dataset.csv", random_state=args.data_seed)
-            console.print(f"[dim]Using default data with split seed: {args.data_seed}[/dim]")
 
     # Compute dataset info (paths and hashes) for reproducibility tracking
     if args.train_data and args.val_data:
@@ -283,10 +190,8 @@ def main():
             val_path=args.val_data,
             test_path=args.test_data
         )
-    elif args.data:
-        dataset_info = get_dataset_info(data_path=args.data)
     else:
-        dataset_info = get_dataset_info(data_path="data/combined_dataset.csv")
+        dataset_info = get_dataset_info(data_path=args.data)
 
     # Now set model initialization seed (after data loading to keep seeds independent)
     random.seed(args.seed)
@@ -558,7 +463,7 @@ def main():
         }
 
     # Create checkpoints directory
-    checkpoint_dir = Path("outputs/checkpoints")
+    checkpoint_dir = Path(args.checkpoint_dir)
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
 
     for epoch in range(start_epoch, args.epochs):
@@ -759,6 +664,12 @@ def main():
     with open(args.metrics_file, "w") as f:
         json.dump(history, f, indent=2)
     console.print(f"\n[dim]Metrics saved to: {args.metrics_file}[/dim]")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train peptide function predictor")
+    add_arguments(parser)
+    run(parser.parse_args())
 
 
 if __name__ == "__main__":
