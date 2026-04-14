@@ -76,5 +76,5 @@ skip-magic-trailing-comma = false
 line-ending = "auto"
 
 [build-system]
-requires = ["uv_build>=0.11.4,<0.12"]
+requires = ["uv_build>=0.11.6,<0.12"]
 build-backend = "uv_build"
