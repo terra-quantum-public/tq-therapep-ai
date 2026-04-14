@@ -6,10 +6,32 @@
 import math
 
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
+from torch import nn
 
-from .data import NUM_AMINO_ACIDS, NUM_AA_PROPERTIES, NUM_LABELS
+from .data import NUM_AMINO_ACIDS, NUM_LABELS
+
+__all__ = [
+    "PeptideCNN",
+    "PeptideCNNSparse",
+    "PeptideCNNStreams",
+    "SqueezeExcitation",
+    "PeptideCNNSequential",
+    "PeptideCNNDilated",
+    "PeptideCNN2D",
+    "PeptideCNN2DPairwise",
+    "PeptideCNNAttention",
+    "PeptideMLP",
+    "PeptideTransformerEncoder",
+    "PeptideTransformer",
+    "TPpredLECopy",
+    "PeptideResNet",
+    "get_model",
+    "MultiModel",
+    "LabelEmbeddingHead",
+    "LabelEmbeddingCNN",
+    "LabelEmbeddingWrapper",
+]
 
 
 class PeptideCNN(nn.Module):
@@ -36,7 +58,7 @@ class PeptideCNN(nn.Module):
         learned_embedding: bool = False,
         pooling: str = "max",
         vocab_size: int = None,
-        circular_padding: bool = False
+        circular_padding: bool = False,
     ):
         super().__init__()
 
@@ -64,25 +86,35 @@ class PeptideCNN(nn.Module):
             self.embedding = nn.Linear(self.input_dim, embedding_dim)
 
         # First conv layer: multiple kernels with different sizes (motif detectors)
-        self.convs1 = nn.ModuleList([
-            nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2,
-                      padding_mode=padding_mode)
-            for k in kernel_sizes
-        ])
-        self.batch_norms1 = nn.ModuleList([
-            nn.BatchNorm1d(num_filters) for _ in kernel_sizes
-        ])
+        self.convs1 = nn.ModuleList(
+            [
+                nn.Conv1d(
+                    embedding_dim,
+                    num_filters,
+                    kernel_size=k,
+                    padding=k // 2,
+                    padding_mode=padding_mode,
+                )
+                for k in kernel_sizes
+            ]
+        )
+        self.batch_norms1 = nn.ModuleList([nn.BatchNorm1d(num_filters) for _ in kernel_sizes])
 
         # Second conv layer: operates on concatenated first layer output (motif combiners)
         conv1_out_dim = num_filters * len(kernel_sizes)
-        self.convs2 = nn.ModuleList([
-            nn.Conv1d(conv1_out_dim, self.num_filters2, kernel_size=k, padding=k // 2,
-                      padding_mode=padding_mode)
-            for k in kernel_sizes
-        ])
-        self.batch_norms2 = nn.ModuleList([
-            nn.BatchNorm1d(self.num_filters2) for _ in kernel_sizes
-        ])
+        self.convs2 = nn.ModuleList(
+            [
+                nn.Conv1d(
+                    conv1_out_dim,
+                    self.num_filters2,
+                    kernel_size=k,
+                    padding=k // 2,
+                    padding_mode=padding_mode,
+                )
+                for k in kernel_sizes
+            ]
+        )
+        self.batch_norms2 = nn.ModuleList([nn.BatchNorm1d(self.num_filters2) for _ in kernel_sizes])
 
         # Fully connected layers (configurable)
         # FC input doubles if using max+mean pooling
@@ -186,7 +218,7 @@ class PeptideCNNSparse(PeptideCNN):
         input_mask_prob: float = 0.0,
         input_mask_size: int = 2,
         input_mask_count: int = 3,
-        **kwargs
+        **kwargs,
     ):
         super().__init__(**kwargs)
         self.l1_lambda = l1_lambda
@@ -352,7 +384,7 @@ class PeptideCNNStreams(nn.Module):
         input_dim: int = None,
         learned_embedding: bool = False,
         vocab_size: int = None,
-        **kwargs
+        **kwargs,
     ):
         super().__init__()
 
@@ -372,23 +404,17 @@ class PeptideCNNStreams(nn.Module):
             self.embedding = nn.Linear(self.input_dim, embedding_dim)
 
         # Layer 1: one Conv1D per kernel size (independent streams)
-        self.conv1_layers = nn.ModuleList([
-            nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2)
-            for k in kernel_sizes
-        ])
-        self.bn1_layers = nn.ModuleList([
-            nn.BatchNorm1d(num_filters) for _ in kernel_sizes
-        ])
+        self.conv1_layers = nn.ModuleList(
+            [nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2) for k in kernel_sizes]
+        )
+        self.bn1_layers = nn.ModuleList([nn.BatchNorm1d(num_filters) for _ in kernel_sizes])
         # No intermediate pooling - keep full sequence like standard CNN
 
         # Layer 2: one Conv1D per kernel size (same kernel as layer 1 for that stream)
-        self.conv2_layers = nn.ModuleList([
-            nn.Conv1d(num_filters, num_filters, kernel_size=k, padding=k // 2)
-            for k in kernel_sizes
-        ])
-        self.bn2_layers = nn.ModuleList([
-            nn.BatchNorm1d(num_filters) for _ in kernel_sizes
-        ])
+        self.conv2_layers = nn.ModuleList(
+            [nn.Conv1d(num_filters, num_filters, kernel_size=k, padding=k // 2) for k in kernel_sizes]
+        )
+        self.bn2_layers = nn.ModuleList([nn.BatchNorm1d(num_filters) for _ in kernel_sizes])
 
         # Cross-kernel pooling: FC input is num_filters * n_kernels
         fc_input_dim = num_filters * len(kernel_sizes)
@@ -413,10 +439,7 @@ class PeptideCNNStreams(nn.Module):
 
         # Process each kernel size in its own independent stream
         stream_outputs = []
-        for conv1, bn1, conv2, bn2 in zip(
-            self.conv1_layers, self.bn1_layers,
-            self.conv2_layers, self.bn2_layers
-        ):
+        for conv1, bn1, conv2, bn2 in zip(self.conv1_layers, self.bn1_layers, self.conv2_layers, self.bn2_layers):
             # Layer 1 (no intermediate pooling)
             h = conv1(x)
             h = bn1(h)
@@ -462,7 +485,7 @@ class SqueezeExcitation(nn.Module):
             nn.Linear(channels, channels // reduction, bias=False),
             nn.ReLU(inplace=True),
             nn.Linear(channels // reduction, channels, bias=False),
-            nn.Sigmoid()
+            nn.Sigmoid(),
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -515,7 +538,7 @@ class PeptideCNNSequential(nn.Module):
         input_dim: int = None,
         learned_embedding: bool = False,
         vocab_size: int = None,
-        **kwargs  # Accept extra kwargs for compatibility
+        **kwargs,  # Accept extra kwargs for compatibility
     ):
         super().__init__()
 
@@ -537,14 +560,19 @@ class PeptideCNNSequential(nn.Module):
 
         # Layer 1: n_streams parallel Conv1D with kernel_sizes[0]
         # Each stream takes embedding as input and outputs (num_filters, seq_len)
-        self.conv1_layers = nn.ModuleList([
-            nn.Conv1d(embedding_dim, num_filters, kernel_size=kernel_sizes[0],
-                      stride=1, padding=kernel_sizes[0] // 2)
-            for _ in range(n_streams)
-        ])
-        self.bn1_layers = nn.ModuleList([
-            nn.BatchNorm1d(num_filters) for _ in range(n_streams)
-        ])
+        self.conv1_layers = nn.ModuleList(
+            [
+                nn.Conv1d(
+                    embedding_dim,
+                    num_filters,
+                    kernel_size=kernel_sizes[0],
+                    stride=1,
+                    padding=kernel_sizes[0] // 2,
+                )
+                for _ in range(n_streams)
+            ]
+        )
+        self.bn1_layers = nn.ModuleList([nn.BatchNorm1d(num_filters) for _ in range(n_streams)])
         # AlexNet-style overlapping pooling: kernel > stride
         self.pool1 = nn.MaxPool1d(kernel_size=3, stride=2)
 
@@ -553,15 +581,19 @@ class PeptideCNNSequential(nn.Module):
         # Input shape per stream: (batch, 1, num_filters, seq_len') - 1 channel, height=96, width=seq_len
         # Kernel: (num_filters, kernel_sizes[1]) = (96, 5) - spans full filter dim
         # Output: (batch, num_filters, 1, seq_len'') -> squeeze to (batch, num_filters, seq_len'')
-        self.conv2_layers = nn.ModuleList([
-            nn.Conv2d(in_channels=1, out_channels=num_filters,
-                      kernel_size=(num_filters, kernel_sizes[1]),
-                      stride=1, padding=(0, kernel_sizes[1] // 2))
-            for _ in range(n_streams)
-        ])
-        self.bn2_layers = nn.ModuleList([
-            nn.BatchNorm1d(num_filters) for _ in range(n_streams)
-        ])
+        self.conv2_layers = nn.ModuleList(
+            [
+                nn.Conv2d(
+                    in_channels=1,
+                    out_channels=num_filters,
+                    kernel_size=(num_filters, kernel_sizes[1]),
+                    stride=1,
+                    padding=(0, kernel_sizes[1] // 2),
+                )
+                for _ in range(n_streams)
+            ]
+        )
+        self.bn2_layers = nn.ModuleList([nn.BatchNorm1d(num_filters) for _ in range(n_streams)])
         # AlexNet-style overlapping pooling: kernel > stride
         self.pool2 = nn.MaxPool1d(kernel_size=3, stride=2)
 
@@ -600,10 +632,10 @@ class PeptideCNNSequential(nn.Module):
         # Layer 1: Process through n_streams parallel 1D convolutions
         stream_outputs = []
         for conv1, bn1 in zip(self.conv1_layers, self.bn1_layers):
-            h = conv1(x)           # (batch, num_filters, seq_len)
+            h = conv1(x)  # (batch, num_filters, seq_len)
             h = bn1(h)
             h = F.relu(h)
-            h = self.pool1(h)      # (batch, num_filters, seq_len')
+            h = self.pool1(h)  # (batch, num_filters, seq_len')
             stream_outputs.append(h)
 
         # Layer 2: Each stream processes with Conv2D(kernel=(96, k))
@@ -614,11 +646,11 @@ class PeptideCNNSequential(nn.Module):
             # Reshape for Conv2D: (batch, 1, num_filters, seq_len')
             h = h.unsqueeze(1)
             # Conv2D with kernel (96, k): reads all 96 filters, slides along sequence
-            h = conv2(h)           # (batch, num_filters, 1, seq_len')
-            h = h.squeeze(2)       # (batch, num_filters, seq_len')
+            h = conv2(h)  # (batch, num_filters, 1, seq_len')
+            h = h.squeeze(2)  # (batch, num_filters, seq_len')
             h = bn2(h)
             h = F.relu(h)
-            h = self.pool2(h)      # (batch, num_filters, seq_len'')
+            h = self.pool2(h)  # (batch, num_filters, seq_len'')
             # Global max pooling over sequence
             h = F.adaptive_max_pool1d(h, 1).squeeze(-1)  # (batch, num_filters)
             final_outputs.append(h)
@@ -655,7 +687,7 @@ class PeptideCNNDilated(nn.Module):
         max_length: int = 50,
         input_dim: int = None,
         learned_embedding: bool = False,
-        vocab_size: int = None
+        vocab_size: int = None,
     ):
         super().__init__()
 
@@ -672,24 +704,28 @@ class PeptideCNNDilated(nn.Module):
             self.embedding = nn.Linear(self.input_dim, embedding_dim)
 
         # Normal conv layers with different kernel sizes (dilation=1)
-        self.convs = nn.ModuleList([
-            nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2)
-            for k in kernel_sizes
-        ])
+        self.convs = nn.ModuleList(
+            [nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2) for k in kernel_sizes]
+        )
 
         # Dilated conv layers with kernel size 3
         # Padding formula for same output: ((k-1) * dilation) // 2
-        self.dilated_convs = nn.ModuleList([
-            nn.Conv1d(embedding_dim, num_filters, kernel_size=3,
-                      padding=(2 * d) // 2, dilation=d)
-            for d in dilations
-        ])
+        self.dilated_convs = nn.ModuleList(
+            [
+                nn.Conv1d(
+                    embedding_dim,
+                    num_filters,
+                    kernel_size=3,
+                    padding=(2 * d) // 2,
+                    dilation=d,
+                )
+                for d in dilations
+            ]
+        )
 
         # Batch normalization for each conv
         num_branches = len(kernel_sizes) + len(dilations)
-        self.batch_norms = nn.ModuleList([
-            nn.BatchNorm1d(num_filters) for _ in range(num_branches)
-        ])
+        self.batch_norms = nn.ModuleList([nn.BatchNorm1d(num_filters) for _ in range(num_branches)])
 
         # Fully connected layers (configurable)
         fc_input_dim = num_filters * num_branches
@@ -790,7 +826,7 @@ class PeptideCNN2D(nn.Module):
         max_length: int = 50,
         input_dim: int = None,
         learned_embedding: bool = False,
-        vocab_size: int = None
+        vocab_size: int = None,
     ):
         super().__init__()
 
@@ -815,9 +851,7 @@ class PeptideCNN2D(nn.Module):
         self.batch_norms_1d = nn.ModuleList()
         for k in kernel_sizes:
             for _ in range(n_copies):
-                self.conv1d_layers.append(
-                    nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2)
-                )
+                self.conv1d_layers.append(nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2))
                 self.batch_norms_1d.append(nn.BatchNorm1d(num_filters))
 
         # 2D convolution layers
@@ -826,9 +860,7 @@ class PeptideCNN2D(nn.Module):
         self.batch_norms_2d = nn.ModuleList()
         in_channels = num_filters
         for out_channels, k2d in zip(conv2d_channels, conv2d_kernels):
-            self.conv2d_layers.append(
-                nn.Conv2d(in_channels, out_channels, kernel_size=k2d, padding=k2d // 2)
-            )
+            self.conv2d_layers.append(nn.Conv2d(in_channels, out_channels, kernel_size=k2d, padding=k2d // 2))
             self.batch_norms_2d.append(nn.BatchNorm2d(out_channels))
             in_channels = out_channels
 
@@ -857,14 +889,11 @@ class PeptideCNN2D(nn.Module):
         Returns:
             Output tensor of shape (batch, num_labels) with raw logits
         """
-        batch_size = x.shape[0]
-
         # Embed: (batch, seq_len, embedding_dim)
         x = self.embedding(x)
 
         # Transpose for conv1d: (batch, embedding_dim, seq_len)
         x = x.transpose(1, 2)
-        seq_len = x.shape[2]
 
         # Apply all 1D convolutions
         # Stored order: [k3_0, k3_1, ..., k5_0, k5_1, ..., k7_0, k7_1, ...]
@@ -937,7 +966,7 @@ class PeptideCNN2DPairwise(nn.Module):
         input_dim: int = None,
         learned_embedding: bool = False,
         vocab_size: int = None,
-        **kwargs  # Accept extra kwargs for compatibility
+        **kwargs,  # Accept extra kwargs for compatibility
     ):
         super().__init__()
 
@@ -968,9 +997,7 @@ class PeptideCNN2DPairwise(nn.Module):
         self.batch_norms_2d = nn.ModuleList()
         in_channels = pairwise_channels
         for out_channels, k2d in zip(conv2d_channels, conv2d_kernels):
-            self.conv2d_layers.append(
-                nn.Conv2d(in_channels, out_channels, kernel_size=k2d, padding=k2d // 2)
-            )
+            self.conv2d_layers.append(nn.Conv2d(in_channels, out_channels, kernel_size=k2d, padding=k2d // 2))
             self.batch_norms_2d.append(nn.BatchNorm2d(out_channels))
             in_channels = out_channels
 
@@ -1094,7 +1121,7 @@ class PeptideCNNAttention(nn.Module):
         max_length: int = 50,
         input_dim: int = None,
         learned_embedding: bool = False,
-        vocab_size: int = None
+        vocab_size: int = None,
     ):
         super().__init__()
 
@@ -1111,15 +1138,12 @@ class PeptideCNNAttention(nn.Module):
             self.embedding = nn.Linear(self.input_dim, embedding_dim)
 
         # Multiple conv layers with different kernel sizes
-        self.convs = nn.ModuleList([
-            nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2)
-            for k in kernel_sizes
-        ])
+        self.convs = nn.ModuleList(
+            [nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2) for k in kernel_sizes]
+        )
 
         # Batch normalization for each conv
-        self.batch_norms = nn.ModuleList([
-            nn.BatchNorm1d(num_filters) for _ in kernel_sizes
-        ])
+        self.batch_norms = nn.ModuleList([nn.BatchNorm1d(num_filters) for _ in kernel_sizes])
 
         # Combined conv output dimension
         conv_out_dim = num_filters * len(kernel_sizes)
@@ -1129,7 +1153,7 @@ class PeptideCNNAttention(nn.Module):
             embed_dim=conv_out_dim,
             num_heads=num_heads,
             dropout=dropout,
-            batch_first=True
+            batch_first=True,
         )
         self.attention_norm = nn.LayerNorm(conv_out_dim)
 
@@ -1219,7 +1243,7 @@ class PeptideMLP(nn.Module):
         input_dim: int = None,
         learned_embedding: bool = False,
         vocab_size: int = None,
-        **kwargs  # Accept and ignore CNN-specific args like kernel_sizes, num_filters
+        **kwargs,  # Accept and ignore CNN-specific args like kernel_sizes, num_filters
     ):
         super().__init__()
 
@@ -1299,16 +1323,16 @@ class PeptideTransformerEncoder(nn.Module):
         self,
         num_labels: int = NUM_LABELS,
         embedding_dim: int = 256,  # TPpred-LE optimal: 256
-        num_heads: int = 4,        # TPpred-LE optimal: 4
-        num_layers: int = 2,       # TPpred-LE optimal: 2
-        dim_feedforward: int = 2048, # TPpred-LE hardcodes 2048
-        dropout: float = 0.1,      # TPpred-LE optimal: 0.1
+        num_heads: int = 4,  # TPpred-LE optimal: 4
+        num_layers: int = 2,  # TPpred-LE optimal: 2
+        dim_feedforward: int = 2048,  # TPpred-LE hardcodes 2048
+        dropout: float = 0.1,  # TPpred-LE optimal: 0.1
         max_length: int = 50,
         input_dim: int = None,
         learned_embedding: bool = False,
         pooling: str = "mean",
         vocab_size: int = None,
-        **kwargs  # Accept extra args for compatibility
+        **kwargs,  # Accept extra args for compatibility
     ):
         """Initialize Transformer encoder.
 
@@ -1342,7 +1366,7 @@ class PeptideTransformerEncoder(nn.Module):
             self.embedding = nn.Linear(self.input_dim, embedding_dim)
 
         # Positional encoding (sinusoidal, as in original Transformer)
-        self.register_buffer('pos_encoding', self._create_positional_encoding(max_length, embedding_dim))
+        self.register_buffer("pos_encoding", self._create_positional_encoding(max_length, embedding_dim))
 
         # Transformer encoder layers
         encoder_layer = nn.TransformerEncoderLayer(
@@ -1350,9 +1374,9 @@ class PeptideTransformerEncoder(nn.Module):
             nhead=num_heads,
             dim_feedforward=dim_feedforward,
             dropout=dropout,
-            activation='relu',
+            activation="relu",
             batch_first=True,
-            norm_first=False  # Post-norm (standard Transformer)
+            norm_first=False,  # Post-norm (standard Transformer)
         )
         self.transformer_encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
 
@@ -1365,7 +1389,7 @@ class PeptideTransformerEncoder(nn.Module):
             nn.Linear(embedding_dim, embedding_dim),
             nn.ReLU(),
             nn.Dropout(dropout),
-            nn.Linear(embedding_dim, num_labels)
+            nn.Linear(embedding_dim, num_labels),
         )
 
         self.dropout = nn.Dropout(dropout)
@@ -1444,16 +1468,16 @@ class PeptideTransformer(nn.Module):
         self,
         num_labels: int = NUM_LABELS,
         embedding_dim: int = 256,  # TPpred-LE optimal: 256
-        num_heads: int = 4,        # TPpred-LE optimal: 4
+        num_heads: int = 4,  # TPpred-LE optimal: 4
         num_encoder_layers: int = 2,  # TPpred-LE optimal: 2
         num_decoder_layers: int = 2,
         dim_feedforward: int = 2048,  # TPpred-LE hardcodes 2048
-        dropout: float = 0.1,      # TPpred-LE optimal: 0.1
+        dropout: float = 0.1,  # TPpred-LE optimal: 0.1
         max_length: int = 50,
         input_dim: int = None,
         learned_embedding: bool = False,
         vocab_size: int = None,
-        **kwargs  # Accept extra args for compatibility
+        **kwargs,  # Accept extra args for compatibility
     ):
         """Initialize Transformer encoder-decoder.
 
@@ -1487,7 +1511,7 @@ class PeptideTransformer(nn.Module):
             self.seq_embedding = nn.Linear(self.input_dim, embedding_dim)
 
         # Positional encoding for sequences
-        self.register_buffer('pos_encoding', self._create_positional_encoding(max_length, embedding_dim))
+        self.register_buffer("pos_encoding", self._create_positional_encoding(max_length, embedding_dim))
 
         # Transformer encoder (residue-residue attention)
         encoder_layer = nn.TransformerEncoderLayer(
@@ -1495,9 +1519,9 @@ class PeptideTransformer(nn.Module):
             nhead=num_heads,
             dim_feedforward=dim_feedforward,
             dropout=dropout,
-            activation='relu',
+            activation="relu",
             batch_first=True,
-            norm_first=False
+            norm_first=False,
         )
         self.transformer_encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_encoder_layers)
 
@@ -1512,23 +1536,25 @@ class PeptideTransformer(nn.Module):
             nhead=num_heads,
             dim_feedforward=dim_feedforward,
             dropout=dropout,
-            activation='relu',
+            activation="relu",
             batch_first=True,
-            norm_first=False
+            norm_first=False,
         )
         self.transformer_decoder = nn.TransformerDecoder(decoder_layer, num_layers=num_decoder_layers)
 
         # ============== Function-Specific Classifiers ==============
         # Each label has its own classifier (as in TPpred-LE)
-        self.classifiers = nn.ModuleList([
-            nn.Sequential(
-                nn.Linear(embedding_dim, embedding_dim // 2),
-                nn.ReLU(),
-                nn.Dropout(dropout),
-                nn.Linear(embedding_dim // 2, 1)
-            )
-            for _ in range(num_labels)
-        ])
+        self.classifiers = nn.ModuleList(
+            [
+                nn.Sequential(
+                    nn.Linear(embedding_dim, embedding_dim // 2),
+                    nn.ReLU(),
+                    nn.Dropout(dropout),
+                    nn.Linear(embedding_dim // 2, 1),
+                )
+                for _ in range(num_labels)
+            ]
+        )
 
         self.dropout = nn.Dropout(dropout)
 
@@ -1578,10 +1604,7 @@ class PeptideTransformer(nn.Module):
         #   - Self-attention: function-function attention
         #   - Cross-attention: function-residue attention (labels query sequence)
         # Output: (batch, num_labels, embedding_dim)
-        decoder_output = self.transformer_decoder(
-            tgt=label_emb,
-            memory=encoder_output
-        )
+        decoder_output = self.transformer_decoder(tgt=label_emb, memory=encoder_output)
 
         # ============== Function-Specific Classification ==============
         # Each label has its own classifier
@@ -1648,7 +1671,7 @@ class TPpredLECopy(nn.Module):
         input_dim: int = None,  # d_fea in their code
         learned_embedding: bool = False,
         vocab_size: int = None,
-        **kwargs
+        **kwargs,
     ):
         super().__init__()
 
@@ -1678,23 +1701,18 @@ class TPpredLECopy(nn.Module):
         self.position_encoding = self._create_positional_encoding_module(d_model, dropout, max_len)
 
         # Encoder layers - exact match (manual ModuleList, not nn.TransformerEncoder)
-        self.encoder_layers = nn.ModuleList([
-            self._create_encoder_layer(d_model, nhead, dim_feedforward, dropout)
-            for _ in range(n_encoder_layers)
-        ])
+        self.encoder_layers = nn.ModuleList(
+            [self._create_encoder_layer(d_model, nhead, dim_feedforward, dropout) for _ in range(n_encoder_layers)]
+        )
 
         # Decoder layers - exact match
-        self.decoder_layers = nn.ModuleList([
-            self._create_decoder_layer(d_model, nhead, dim_feedforward, dropout)
-            for _ in range(n_decoder_layers)
-        ])
+        self.decoder_layers = nn.ModuleList(
+            [self._create_decoder_layer(d_model, nhead, dim_feedforward, dropout) for _ in range(n_decoder_layers)]
+        )
 
         # Function-specific classifiers - exact match: Linear(d_model, 1) + Sigmoid
         # Note: We don't apply sigmoid here, return logits for BCEWithLogitsLoss
-        self.classifiers = nn.ModuleList([
-            nn.Linear(d_model, 1)
-            for _ in range(num_labels)
-        ])
+        self.classifiers = nn.ModuleList([nn.Linear(d_model, 1) for _ in range(num_labels)])
 
         self._reset_parameters()
 
@@ -1718,7 +1736,7 @@ class TPpredLECopy(nn.Module):
         class PositionalEncoding(nn.Module):
             def __init__(self, pe_buffer, dropout_rate):
                 super().__init__()
-                self.register_buffer('pe', pe_buffer)
+                self.register_buffer("pe", pe_buffer)
                 self.dropout = nn.Dropout(p=dropout_rate)
 
             def forward(self, x):
@@ -1738,9 +1756,9 @@ class TPpredLECopy(nn.Module):
             nhead=nhead,
             dim_feedforward=dim_feedforward,
             dropout=dropout,
-            activation='relu',
+            activation="relu",
             batch_first=True,
-            norm_first=False  # Post-norm (standard)
+            norm_first=False,  # Post-norm (standard)
         )
 
     def _create_decoder_layer(self, d_model, nhead, dim_feedforward, dropout):
@@ -1750,9 +1768,9 @@ class TPpredLECopy(nn.Module):
             nhead=nhead,
             dim_feedforward=dim_feedforward,
             dropout=dropout,
-            activation='relu',
+            activation="relu",
             batch_first=True,
-            norm_first=False
+            norm_first=False,
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -1842,7 +1860,7 @@ class PeptideResNet(nn.Module):
         input_dim: int = None,
         learned_embedding: bool = False,
         vocab_size: int = None,
-        **kwargs  # Accept and ignore extra args
+        **kwargs,  # Accept and ignore extra args
     ):
         super().__init__()
 
@@ -1861,10 +1879,9 @@ class PeptideResNet(nn.Module):
             self.embedding = nn.Linear(self.input_dim, embedding_dim)
 
         # Multi-scale first block: parallel convolutions with different kernel sizes
-        self.multi_scale_convs = nn.ModuleList([
-            nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2)
-            for k in kernel_sizes
-        ])
+        self.multi_scale_convs = nn.ModuleList(
+            [nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2) for k in kernel_sizes]
+        )
         self.multi_scale_bn = nn.BatchNorm1d(hidden_dim)
 
         # Projection residual: 1x1 conv to match dimensions from embedding to hidden
@@ -1981,7 +1998,7 @@ def get_model(model_type: str = "cnn", label_embedding: bool = False, **kwargs) 
     all_models = {**base_models, **label_embedding_models}
 
     # Filter out non-model kwargs like 'seed'
-    model_kwargs = {k: v for k, v in kwargs.items() if k != 'seed'}
+    model_kwargs = {k: v for k, v in kwargs.items() if k != "seed"}
 
     # Handle label embedding request
     if label_embedding:
@@ -2079,12 +2096,7 @@ class MultiModel(nn.Module):
     During inference, averages predictions across all models.
     """
 
-    def __init__(
-        self,
-        model_type: str = "cnn-dilated",
-        n_models: int = 5,
-        **model_kwargs
-    ):
+    def __init__(self, model_type: str = "cnn-dilated", n_models: int = 5, **model_kwargs):
         """Initialize multi-model ensemble.
 
         Args:
@@ -2099,16 +2111,9 @@ class MultiModel(nn.Module):
         self.model_kwargs = model_kwargs
 
         # Create N independent model copies with different random initializations
-        self.models = nn.ModuleList([
-            get_model(model_type, **model_kwargs)
-            for _ in range(n_models)
-        ])
+        self.models = nn.ModuleList([get_model(model_type, **model_kwargs) for _ in range(n_models)])
 
-    def forward(
-        self,
-        x: torch.Tensor,
-        return_individual: bool = False
-    ) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, return_individual: bool = False) -> torch.Tensor:
         """Forward pass through all models.
 
         Args:
@@ -2127,12 +2132,7 @@ class MultiModel(nn.Module):
         else:
             return outputs.mean(dim=0)  # (batch, num_labels)
 
-    def compute_loss(
-        self,
-        x: torch.Tensor,
-        labels: torch.Tensor,
-        criterion: nn.Module
-    ) -> torch.Tensor:
+    def compute_loss(self, x: torch.Tensor, labels: torch.Tensor, criterion: nn.Module) -> torch.Tensor:
         """Compute combined loss for all models.
 
         Each model's loss is computed independently and summed.
@@ -2228,36 +2228,33 @@ class LabelEmbeddingHead(nn.Module):
                 embed_dim=embed_dim,
                 num_heads=num_heads,
                 dropout=dropout,
-                batch_first=True
+                batch_first=True,
             )
             self.label_norm = nn.LayerNorm(embed_dim)
 
         # Cross-attention: labels query sequence features (function-residue attention)
         self.cross_attention = nn.MultiheadAttention(
-            embed_dim=embed_dim,
-            num_heads=num_heads,
-            dropout=dropout,
-            batch_first=True
+            embed_dim=embed_dim, num_heads=num_heads, dropout=dropout, batch_first=True
         )
         self.cross_norm = nn.LayerNorm(embed_dim)
 
         # Function-specific classifiers (one per label, as in TPpred-LE)
-        self.classifiers = nn.ModuleList([
-            nn.Sequential(
-                nn.Linear(embed_dim, embed_dim // 2),
-                nn.ReLU(),
-                nn.Dropout(dropout),
-                nn.Linear(embed_dim // 2, 1)
-            )
-            for _ in range(num_labels)
-        ])
+        self.classifiers = nn.ModuleList(
+            [
+                nn.Sequential(
+                    nn.Linear(embed_dim, embed_dim // 2),
+                    nn.ReLU(),
+                    nn.Dropout(dropout),
+                    nn.Linear(embed_dim // 2, 1),
+                )
+                for _ in range(num_labels)
+            ]
+        )
 
         self.dropout = nn.Dropout(dropout)
 
     def forward(
-        self,
-        features: torch.Tensor,
-        return_attention: bool = False
+        self, features: torch.Tensor, return_attention: bool = False
     ) -> torch.Tensor | tuple[torch.Tensor, dict]:
         """Forward pass with label embedding.
 
@@ -2281,17 +2278,13 @@ class LabelEmbeddingHead(nn.Module):
         features_proj = self.feature_proj(features)  # (batch, seq_len, embed_dim)
 
         # Expand label embeddings for batch
-        labels = self.label_embeddings.unsqueeze(0).expand(
-            batch_size, -1, -1
-        )  # (batch, num_labels, embed_dim)
+        labels = self.label_embeddings.unsqueeze(0).expand(batch_size, -1, -1)  # (batch, num_labels, embed_dim)
 
         attention_dict = {}
 
         # Optional: Label self-attention (function-function attention)
         if self.use_label_self_attention:
-            labels_attn, label_weights = self.label_self_attention(
-                labels, labels, labels, need_weights=True
-            )
+            labels_attn, label_weights = self.label_self_attention(labels, labels, labels, need_weights=True)
             labels = self.label_norm(labels + labels_attn)
             labels = self.dropout(labels)
             if return_attention:
@@ -2299,10 +2292,7 @@ class LabelEmbeddingHead(nn.Module):
 
         # Cross-attention: labels query the sequence features
         label_repr, cross_weights = self.cross_attention(
-            query=labels,
-            key=features_proj,
-            value=features_proj,
-            need_weights=True
+            query=labels, key=features_proj, value=features_proj, need_weights=True
         )  # (batch, num_labels, embed_dim)
         label_repr = self.cross_norm(labels + label_repr)
         label_repr = self.dropout(label_repr)
@@ -2370,7 +2360,7 @@ class LabelEmbeddingCNN(nn.Module):
         learned_embedding: bool = False,
         use_label_self_attention: bool = True,
         vocab_size: int = None,
-        **kwargs  # Accept extra args for compatibility
+        **kwargs,  # Accept extra args for compatibility
     ):
         """Initialize label embedding CNN.
 
@@ -2403,15 +2393,12 @@ class LabelEmbeddingCNN(nn.Module):
             self.embedding = nn.Linear(self.input_dim, embedding_dim)
 
         # Multi-scale CNN layers (extract features at different scales)
-        self.convs = nn.ModuleList([
-            nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2)
-            for k in kernel_sizes
-        ])
+        self.convs = nn.ModuleList(
+            [nn.Conv1d(embedding_dim, num_filters, kernel_size=k, padding=k // 2) for k in kernel_sizes]
+        )
 
         # Batch normalization for each conv
-        self.batch_norms = nn.ModuleList([
-            nn.BatchNorm1d(num_filters) for _ in kernel_sizes
-        ])
+        self.batch_norms = nn.ModuleList([nn.BatchNorm1d(num_filters) for _ in kernel_sizes])
 
         # Feature dimension after concatenating all conv outputs
         self.feature_dim = num_filters * len(kernel_sizes)
@@ -2460,11 +2447,7 @@ class LabelEmbeddingCNN(nn.Module):
 
         return x
 
-    def forward(
-        self,
-        x: torch.Tensor,
-        return_attention: bool = False
-    ) -> torch.Tensor | tuple[torch.Tensor, dict]:
+    def forward(self, x: torch.Tensor, return_attention: bool = False) -> torch.Tensor | tuple[torch.Tensor, dict]:
         """Forward pass.
 
         Args:
@@ -2485,11 +2468,7 @@ class LabelEmbeddingCNN(nn.Module):
         """Get learned correlations between labels."""
         return self.label_head.get_label_correlations()
 
-    def get_position_importance(
-        self,
-        x: torch.Tensor,
-        label_idx: int = None
-    ) -> torch.Tensor:
+    def get_position_importance(self, x: torch.Tensor, label_idx: int = None) -> torch.Tensor:
         """Get position importance scores via attention weights.
 
         Args:
@@ -2555,11 +2534,7 @@ class LabelEmbeddingWrapper(nn.Module):
             use_label_self_attention=use_label_self_attention,
         )
 
-    def forward(
-        self,
-        x: torch.Tensor,
-        return_attention: bool = False
-    ) -> torch.Tensor | tuple[torch.Tensor, dict]:
+    def forward(self, x: torch.Tensor, return_attention: bool = False) -> torch.Tensor | tuple[torch.Tensor, dict]:
         """Forward pass using backbone features + label embedding.
 
         Args:

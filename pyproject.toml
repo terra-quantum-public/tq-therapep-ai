@@ -46,6 +46,35 @@ url = "https://download.pytorch.org/whl/cu124"
 [project.scripts]
 therapep-ai = "therapep_ai.cli.main:main"
 
+[dependency-groups]
+dev = ["ruff>=0.9"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+exclude = [".venv", "venv", "dist", "build", "__pycache__"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "PL",  # pylint
+    "I",   # isort
+]
+ignore = [
+    "PLR0913",  # too-many-arguments
+    "PLR2004",  # magic-value-comparison,
+    "PLW2901",
+]
+
+[tool.ruff.format]
+# Black-compatible formatting
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
 [build-system]
 requires = ["uv_build>=0.11.4,<0.12"]
 build-backend = "uv_build"

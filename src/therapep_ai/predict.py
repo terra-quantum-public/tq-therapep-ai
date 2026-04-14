@@ -5,8 +5,13 @@
 
 import torch
 
-from .data import encode_sequence, encode_sequence_enhanced, FUNCTION_LABELS
+from .data import FUNCTION_LABELS, encode_sequence, encode_sequence_enhanced
 from .postprocess import LabelPostProcessor, create_probs_dict
+
+__all__ = [
+    "parse_fasta",
+    "predict_sequences",
+]
 
 
 def parse_fasta(file_path: str) -> list[tuple[str, str]]:
@@ -46,7 +51,7 @@ def predict_sequences(
     threshold: float = 0.5,
     max_length: int = 50,
     postprocessor: LabelPostProcessor = None,
-    enhanced: bool = False
+    enhanced: bool = False,
 ) -> list[tuple[list[str], list[float]]]:
     """Predict functions for sequences.
 
@@ -79,7 +84,7 @@ def predict_sequences(
                 probs_dict = create_probs_dict(probs)
                 labels, label_probs = postprocessor.filter_labels(probs_dict, return_all_probs=True)
                 predicted_labels = labels
-                predicted_probs = [label_probs[l] for l in labels]
+                predicted_probs = [label_probs[label] for label in labels]
             else:
                 # Use simple threshold
                 predicted_labels = []

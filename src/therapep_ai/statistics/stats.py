@@ -10,16 +10,16 @@ properties of peptide datasets, including:
 - Dipeptide (bigram) transition probabilities
 """
 
-from dataclasses import dataclass, field
-from pathlib import Path
 import json
+from collections import Counter
+from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from collections import Counter
 
-from ..data import AMINO_ACIDS, FUNCTION_LABELS, AA_TO_IDX
+from ..data import AA_TO_IDX, AMINO_ACIDS, FUNCTION_LABELS
 
 # Constants
 NUM_AMINO_ACIDS = len(AMINO_ACIDS)
@@ -29,6 +29,7 @@ LAPLACE_PSEUDOCOUNT = 1.0  # For smoothing dipeptide probabilities
 @dataclass
 class LengthStats:
     """Statistics about sequence length distribution."""
+
     min_length: int
     max_length: int
     mean_length: float
@@ -61,9 +62,10 @@ class LengthStats:
 @dataclass
 class AAFrequencyStats:
     """Amino acid frequency statistics."""
+
     frequencies: np.ndarray  # Shape (20,) - normalized frequencies
-    counts: np.ndarray       # Shape (20,) - raw counts
-    total_count: int         # Total amino acids counted
+    counts: np.ndarray  # Shape (20,) - raw counts
+    total_count: int  # Total amino acids counted
 
     def to_dict(self) -> dict:
         return {
@@ -84,11 +86,12 @@ class AAFrequencyStats:
 @dataclass
 class DipeptideStats:
     """Dipeptide (bigram) transition statistics."""
+
     transition_matrix: np.ndarray  # Shape (20, 20) - P(AA_j | AA_i)
-    raw_counts: np.ndarray         # Shape (20, 20) - raw bigram counts
+    raw_counts: np.ndarray  # Shape (20, 20) - raw bigram counts
     total_transitions: int
     start_frequencies: np.ndarray  # Shape (20,) - P(first AA)
-    start_counts: np.ndarray       # Shape (20,) - counts of first AA
+    start_counts: np.ndarray  # Shape (20,) - counts of first AA
 
     def to_dict(self) -> dict:
         return {
@@ -113,8 +116,9 @@ class DipeptideStats:
 @dataclass
 class PositionAAStats:
     """Position-specific amino acid frequency statistics."""
-    frequency_matrix: np.ndarray   # Shape (20, max_pos) - P(AA | position)
-    raw_counts: np.ndarray         # Shape (20, max_pos) - raw counts
+
+    frequency_matrix: np.ndarray  # Shape (20, max_pos) - P(AA | position)
+    raw_counts: np.ndarray  # Shape (20, max_pos) - raw counts
     counts_per_position: np.ndarray  # Shape (max_pos,) - total AAs at each position
     max_positions: int
 
@@ -144,10 +148,11 @@ class PositionDipeptideStats:
     from amino acid i to amino acid j at a specific position in the sequence.
     This is a 3rd order statistic combining both position and Markov effects.
     """
+
     transition_matrices: np.ndarray  # Shape (max_pos-1, 20, 20) - P(AA_j | AA_i, pos)
-    raw_counts: np.ndarray           # Shape (max_pos-1, 20, 20) - raw counts
-    start_frequencies: np.ndarray    # Shape (20,) - P(first AA)
-    start_counts: np.ndarray         # Shape (20,) - counts of first AA
+    raw_counts: np.ndarray  # Shape (max_pos-1, 20, 20) - raw counts
+    start_frequencies: np.ndarray  # Shape (20,) - P(first AA)
+    start_counts: np.ndarray  # Shape (20,) - counts of first AA
     max_positions: int
     total_transitions: int
 
@@ -184,6 +189,7 @@ class SkipGramStats:
     - step=2: P(AA_{i+2} | AA_i) matches dilation=2
     - step=4: P(AA_{i+4} | AA_i) matches dilation=4
     """
+
     step_sizes: list[int]  # e.g., [2, 4]
     transition_matrices: dict[int, np.ndarray]  # step -> (20, 20) transition matrix
     raw_counts: dict[int, np.ndarray]  # step -> (20, 20) raw counts
@@ -210,6 +216,7 @@ class SkipGramStats:
 @dataclass
 class ClassStatistics:
     """Statistics for a single function class or cumulative."""
+
     label: str
     sample_count: int
     length_stats: LengthStats
@@ -261,6 +268,7 @@ class ClassStatistics:
 @dataclass
 class PeptideStatistics:
     """Complete statistics for the peptide dataset."""
+
     cumulative: ClassStatistics
     per_class: dict[str, ClassStatistics]
     generated_at: str = field(default_factory=lambda: datetime.now().isoformat())
@@ -338,9 +346,7 @@ class PeptideStatistics:
                     mask = labels_array[:, i] == 1
                     if mask.sum() > 0:
                         class_sequences = df.loc[mask, sequence_col].tolist()
-                        per_class[label] = compute_class_statistics(
-                            class_sequences, label=label
-                        )
+                        per_class[label] = compute_class_statistics(class_sequences, label=label)
 
         return cls(
             cumulative=cumulative,

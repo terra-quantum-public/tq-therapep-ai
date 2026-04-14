@@ -10,8 +10,55 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-from torch.utils.data import Dataset, DataLoader
 from sklearn.model_selection import train_test_split
+from torch.utils.data import DataLoader, Dataset
+
+__all__ = [
+    "compute_file_hash",
+    "get_dataset_info",
+    "AMINO_ACIDS",
+    "AA_TO_IDX",
+    "IDX_TO_AA",
+    "NUM_AMINO_ACIDS",
+    "MASK_TOKEN_ID",
+    "PAD_TOKEN_ID",
+    "EOS_TOKEN_ID",
+    "DIFFUSION_VOCAB_SIZE",
+    "AA_CHARGE",
+    "AA_HYDROPHOBICITY",
+    "AA_POLARITY",
+    "AA_AROMATIC",
+    "AA_HBOND_DONOR",
+    "AA_HBOND_ACCEPTOR",
+    "AA_VOLUME",
+    "AA_GLYCINE",
+    "AA_PROLINE",
+    "AA_CYSTEINE",
+    "AA_SIZE_CATEGORY",
+    "AA_HELIX_PROPENSITY",
+    "AA_SHEET_PROPENSITY",
+    "AA_TURN_PROPENSITY",
+    "NUM_AA_PROPERTIES",
+    "AA_PROPERTY_VECTORS",
+    "FUNCTION_LABELS",
+    "NUM_LABELS",
+    "CLASS_HIERARCHY",
+    "LABEL_HIERARCHY",
+    "CLASS_MARKOV_MIN_SAMPLES",
+    "propagate_hierarchical_labels",
+    "get_markov_fallback_class",
+    "encode_sequence",
+    "encode_sequence_enhanced",
+    "get_encoding_dim",
+    "sequence_to_tokens",
+    "tokens_to_sequence",
+    "parse_label_encoding",
+    "encode_sequence_tokens",
+    "PeptideDataset",
+    "load_data",
+    "load_split_data",
+    "create_dataloaders",
+]
 
 
 def compute_file_hash(file_path: str | Path, algorithm: str = "sha256") -> str:
@@ -94,6 +141,7 @@ def get_dataset_info(
 
     return info
 
+
 # Standard amino acid alphabet
 AMINO_ACIDS = "ARNDCQEGHILKMFPSTWYV"
 AA_TO_IDX = {aa: i for i, aa in enumerate(AMINO_ACIDS)}
@@ -105,8 +153,8 @@ NUM_AMINO_ACIDS = len(AMINO_ACIDS)
 # =============================================================================
 # Vocabulary: 20 amino acids + [MASK] + [PAD] + [EOS]
 MASK_TOKEN_ID = 20  # Absorbing state for D3PM
-PAD_TOKEN_ID = 21   # Padding token
-EOS_TOKEN_ID = 22   # End of sequence token
+PAD_TOKEN_ID = 21  # Padding token
+EOS_TOKEN_ID = 22  # End of sequence token
 DIFFUSION_VOCAB_SIZE = 23
 
 # =============================================================================
@@ -115,71 +163,199 @@ DIFFUSION_VOCAB_SIZE = 23
 
 # Charge at pH 7 (+1 for K/R, -1 for D/E, +0.1 for H, 0 else)
 AA_CHARGE = {
-    'A': 0.0, 'R': 1.0, 'N': 0.0, 'D': -1.0, 'C': 0.0,
-    'Q': 0.0, 'E': -1.0, 'G': 0.0, 'H': 0.1, 'I': 0.0,
-    'L': 0.0, 'K': 1.0, 'M': 0.0, 'F': 0.0, 'P': 0.0,
-    'S': 0.0, 'T': 0.0, 'W': 0.0, 'Y': 0.0, 'V': 0.0,
+    "A": 0.0,
+    "R": 1.0,
+    "N": 0.0,
+    "D": -1.0,
+    "C": 0.0,
+    "Q": 0.0,
+    "E": -1.0,
+    "G": 0.0,
+    "H": 0.1,
+    "I": 0.0,
+    "L": 0.0,
+    "K": 1.0,
+    "M": 0.0,
+    "F": 0.0,
+    "P": 0.0,
+    "S": 0.0,
+    "T": 0.0,
+    "W": 0.0,
+    "Y": 0.0,
+    "V": 0.0,
 }
 
 # Kyte-Doolittle Hydrophobicity scale (range: -4.5 to 4.5)
 AA_HYDROPHOBICITY = {
-    'A': 1.8, 'R': -4.5, 'N': -3.5, 'D': -3.5, 'C': 2.5,
-    'Q': -3.5, 'E': -3.5, 'G': -0.4, 'H': -3.2, 'I': 4.5,
-    'L': 3.8, 'K': -3.9, 'M': 1.9, 'F': 2.8, 'P': -1.6,
-    'S': -0.8, 'T': -0.7, 'W': -0.9, 'Y': -1.3, 'V': 4.2,
+    "A": 1.8,
+    "R": -4.5,
+    "N": -3.5,
+    "D": -3.5,
+    "C": 2.5,
+    "Q": -3.5,
+    "E": -3.5,
+    "G": -0.4,
+    "H": -3.2,
+    "I": 4.5,
+    "L": 3.8,
+    "K": -3.9,
+    "M": 1.9,
+    "F": 2.8,
+    "P": -1.6,
+    "S": -0.8,
+    "T": -0.7,
+    "W": -0.9,
+    "Y": -1.3,
+    "V": 4.2,
 }
 
 # Polarity (0 = nonpolar, 1 = polar)
 AA_POLARITY = {
-    'A': 0, 'R': 1, 'N': 1, 'D': 1, 'C': 0,
-    'Q': 1, 'E': 1, 'G': 0, 'H': 1, 'I': 0,
-    'L': 0, 'K': 1, 'M': 0, 'F': 0, 'P': 0,
-    'S': 1, 'T': 1, 'W': 0, 'Y': 1, 'V': 0,
+    "A": 0,
+    "R": 1,
+    "N": 1,
+    "D": 1,
+    "C": 0,
+    "Q": 1,
+    "E": 1,
+    "G": 0,
+    "H": 1,
+    "I": 0,
+    "L": 0,
+    "K": 1,
+    "M": 0,
+    "F": 0,
+    "P": 0,
+    "S": 1,
+    "T": 1,
+    "W": 0,
+    "Y": 1,
+    "V": 0,
 }
 
 # Aromatic (F, Y, W = 1, else 0)
 AA_AROMATIC = {
-    'A': 0, 'R': 0, 'N': 0, 'D': 0, 'C': 0,
-    'Q': 0, 'E': 0, 'G': 0, 'H': 0, 'I': 0,
-    'L': 0, 'K': 0, 'M': 0, 'F': 1, 'P': 0,
-    'S': 0, 'T': 0, 'W': 1, 'Y': 1, 'V': 0,
+    "A": 0,
+    "R": 0,
+    "N": 0,
+    "D": 0,
+    "C": 0,
+    "Q": 0,
+    "E": 0,
+    "G": 0,
+    "H": 0,
+    "I": 0,
+    "L": 0,
+    "K": 0,
+    "M": 0,
+    "F": 1,
+    "P": 0,
+    "S": 0,
+    "T": 0,
+    "W": 1,
+    "Y": 1,
+    "V": 0,
 }
 
 # H-bond donor (has NH or OH that can donate)
 AA_HBOND_DONOR = {
-    'A': 0, 'R': 1, 'N': 1, 'D': 0, 'C': 0,
-    'Q': 1, 'E': 0, 'G': 0, 'H': 1, 'I': 0,
-    'L': 0, 'K': 1, 'M': 0, 'F': 0, 'P': 0,
-    'S': 1, 'T': 1, 'W': 1, 'Y': 1, 'V': 0,
+    "A": 0,
+    "R": 1,
+    "N": 1,
+    "D": 0,
+    "C": 0,
+    "Q": 1,
+    "E": 0,
+    "G": 0,
+    "H": 1,
+    "I": 0,
+    "L": 0,
+    "K": 1,
+    "M": 0,
+    "F": 0,
+    "P": 0,
+    "S": 1,
+    "T": 1,
+    "W": 1,
+    "Y": 1,
+    "V": 0,
 }
 
 # H-bond acceptor (has C=O or N that can accept)
 AA_HBOND_ACCEPTOR = {
-    'A': 0, 'R': 0, 'N': 1, 'D': 1, 'C': 0,
-    'Q': 1, 'E': 1, 'G': 0, 'H': 1, 'I': 0,
-    'L': 0, 'K': 0, 'M': 0, 'F': 0, 'P': 0,
-    'S': 1, 'T': 1, 'W': 0, 'Y': 1, 'V': 0,
+    "A": 0,
+    "R": 0,
+    "N": 1,
+    "D": 1,
+    "C": 0,
+    "Q": 1,
+    "E": 1,
+    "G": 0,
+    "H": 1,
+    "I": 0,
+    "L": 0,
+    "K": 0,
+    "M": 0,
+    "F": 0,
+    "P": 0,
+    "S": 1,
+    "T": 1,
+    "W": 0,
+    "Y": 1,
+    "V": 0,
 }
 
 # Molecular volume (Å³) - normalized later
 AA_VOLUME = {
-    'A': 88.6, 'R': 173.4, 'N': 114.1, 'D': 111.1, 'C': 108.5,
-    'Q': 143.8, 'E': 138.4, 'G': 60.1, 'H': 153.2, 'I': 166.7,
-    'L': 166.7, 'K': 168.6, 'M': 162.9, 'F': 189.9, 'P': 112.7,
-    'S': 89.0, 'T': 116.1, 'W': 227.8, 'Y': 193.6, 'V': 140.0,
+    "A": 88.6,
+    "R": 173.4,
+    "N": 114.1,
+    "D": 111.1,
+    "C": 108.5,
+    "Q": 143.8,
+    "E": 138.4,
+    "G": 60.1,
+    "H": 153.2,
+    "I": 166.7,
+    "L": 166.7,
+    "K": 168.6,
+    "M": 162.9,
+    "F": 189.9,
+    "P": 112.7,
+    "S": 89.0,
+    "T": 116.1,
+    "W": 227.8,
+    "Y": 193.6,
+    "V": 140.0,
 }
 
 # Special flags: Glycine (flexibility), Proline (helix breaker), Cysteine (disulfide)
-AA_GLYCINE = {aa: (1 if aa == 'G' else 0) for aa in AMINO_ACIDS}
-AA_PROLINE = {aa: (1 if aa == 'P' else 0) for aa in AMINO_ACIDS}
-AA_CYSTEINE = {aa: (1 if aa == 'C' else 0) for aa in AMINO_ACIDS}
+AA_GLYCINE = {aa: (1 if aa == "G" else 0) for aa in AMINO_ACIDS}
+AA_PROLINE = {aa: (1 if aa == "P" else 0) for aa in AMINO_ACIDS}
+AA_CYSTEINE = {aa: (1 if aa == "C" else 0) for aa in AMINO_ACIDS}
 
 # Size category: 0=small (G,A,S), 0.5=medium, 1=bulky (F,Y,W,R,K)
 AA_SIZE_CATEGORY = {
-    'A': 0.0, 'R': 1.0, 'N': 0.5, 'D': 0.5, 'C': 0.3,
-    'Q': 0.6, 'E': 0.6, 'G': 0.0, 'H': 0.7, 'I': 0.7,
-    'L': 0.7, 'K': 1.0, 'M': 0.7, 'F': 1.0, 'P': 0.4,
-    'S': 0.0, 'T': 0.4, 'W': 1.0, 'Y': 1.0, 'V': 0.6,
+    "A": 0.0,
+    "R": 1.0,
+    "N": 0.5,
+    "D": 0.5,
+    "C": 0.3,
+    "Q": 0.6,
+    "E": 0.6,
+    "G": 0.0,
+    "H": 0.7,
+    "I": 0.7,
+    "L": 0.7,
+    "K": 1.0,
+    "M": 0.7,
+    "F": 1.0,
+    "P": 0.4,
+    "S": 0.0,
+    "T": 0.4,
+    "W": 1.0,
+    "Y": 1.0,
+    "V": 0.6,
 }
 
 # =============================================================================
@@ -190,32 +366,81 @@ AA_SIZE_CATEGORY = {
 
 # Helix propensity (Pα)
 AA_HELIX_PROPENSITY = {
-    'A': 1.42, 'R': 0.98, 'N': 0.67, 'D': 1.01, 'C': 0.70,
-    'Q': 1.11, 'E': 1.51, 'G': 0.57, 'H': 1.00, 'I': 1.08,
-    'L': 1.21, 'K': 1.16, 'M': 1.45, 'F': 1.13, 'P': 0.57,
-    'S': 0.77, 'T': 0.83, 'W': 1.08, 'Y': 0.69, 'V': 1.06,
+    "A": 1.42,
+    "R": 0.98,
+    "N": 0.67,
+    "D": 1.01,
+    "C": 0.70,
+    "Q": 1.11,
+    "E": 1.51,
+    "G": 0.57,
+    "H": 1.00,
+    "I": 1.08,
+    "L": 1.21,
+    "K": 1.16,
+    "M": 1.45,
+    "F": 1.13,
+    "P": 0.57,
+    "S": 0.77,
+    "T": 0.83,
+    "W": 1.08,
+    "Y": 0.69,
+    "V": 1.06,
 }
 
 # Sheet propensity (Pβ)
 AA_SHEET_PROPENSITY = {
-    'A': 0.83, 'R': 0.93, 'N': 0.89, 'D': 0.54, 'C': 1.19,
-    'Q': 1.10, 'E': 0.37, 'G': 0.75, 'H': 0.87, 'I': 1.60,
-    'L': 1.30, 'K': 0.74, 'M': 1.05, 'F': 1.38, 'P': 0.55,
-    'S': 0.75, 'T': 1.19, 'W': 1.37, 'Y': 1.47, 'V': 1.70,
+    "A": 0.83,
+    "R": 0.93,
+    "N": 0.89,
+    "D": 0.54,
+    "C": 1.19,
+    "Q": 1.10,
+    "E": 0.37,
+    "G": 0.75,
+    "H": 0.87,
+    "I": 1.60,
+    "L": 1.30,
+    "K": 0.74,
+    "M": 1.05,
+    "F": 1.38,
+    "P": 0.55,
+    "S": 0.75,
+    "T": 1.19,
+    "W": 1.37,
+    "Y": 1.47,
+    "V": 1.70,
 }
 
 # Turn propensity (Pt)
 AA_TURN_PROPENSITY = {
-    'A': 0.66, 'R': 0.95, 'N': 1.56, 'D': 1.46, 'C': 1.19,
-    'Q': 0.98, 'E': 0.74, 'G': 1.56, 'H': 0.95, 'I': 0.47,
-    'L': 0.59, 'K': 1.01, 'M': 0.60, 'F': 0.60, 'P': 1.52,
-    'S': 1.43, 'T': 0.96, 'W': 0.96, 'Y': 1.14, 'V': 0.50,
+    "A": 0.66,
+    "R": 0.95,
+    "N": 1.56,
+    "D": 1.46,
+    "C": 1.19,
+    "Q": 0.98,
+    "E": 0.74,
+    "G": 1.56,
+    "H": 0.95,
+    "I": 0.47,
+    "L": 0.59,
+    "K": 1.01,
+    "M": 0.60,
+    "F": 0.60,
+    "P": 1.52,
+    "S": 1.43,
+    "T": 0.96,
+    "W": 0.96,
+    "Y": 1.14,
+    "V": 0.50,
 }
 
 # Number of property features
 NUM_AA_PROPERTIES = 14  # charge, hydrophobicity, polarity, aromatic, hbond_donor,
-                        # hbond_acceptor, volume, glycine, proline, cysteine, size_category,
-                        # helix_propensity, sheet_propensity, turn_propensity
+# hbond_acceptor, volume, glycine, proline, cysteine, size_category,
+# helix_propensity, sheet_propensity, turn_propensity
+
 
 # Pre-computed normalized property vectors for each amino acid
 def _compute_aa_property_vectors():
@@ -225,9 +450,18 @@ def _compute_aa_property_vectors():
     vol_min, vol_max = min(AA_VOLUME.values()), max(AA_VOLUME.values())
 
     # Chou-Fasman propensity normalization (range ~0.37-1.70)
-    helix_min, helix_max = min(AA_HELIX_PROPENSITY.values()), max(AA_HELIX_PROPENSITY.values())
-    sheet_min, sheet_max = min(AA_SHEET_PROPENSITY.values()), max(AA_SHEET_PROPENSITY.values())
-    turn_min, turn_max = min(AA_TURN_PROPENSITY.values()), max(AA_TURN_PROPENSITY.values())
+    helix_min, helix_max = (
+        min(AA_HELIX_PROPENSITY.values()),
+        max(AA_HELIX_PROPENSITY.values()),
+    )
+    sheet_min, sheet_max = (
+        min(AA_SHEET_PROPENSITY.values()),
+        max(AA_SHEET_PROPENSITY.values()),
+    )
+    turn_min, turn_max = (
+        min(AA_TURN_PROPENSITY.values()),
+        max(AA_TURN_PROPENSITY.values()),
+    )
 
     vectors = {}
     for aa in AMINO_ACIDS:
@@ -250,6 +484,7 @@ def _compute_aa_property_vectors():
         ]
         vectors[aa] = np.array(props, dtype=np.float32)
     return vectors
+
 
 AA_PROPERTY_VECTORS = _compute_aa_property_vectors()
 
@@ -425,7 +660,7 @@ def encode_sequence(
     max_length: int = 50,
     offset: int = 0,
     center: bool = False,
-    periodic: bool = False
+    periodic: bool = False,
 ) -> np.ndarray:
     """One-hot encode a peptide sequence.
 
@@ -467,7 +702,7 @@ def encode_sequence_enhanced(
     max_length: int = 50,
     offset: int = 0,
     center: bool = False,
-    periodic: bool = False
+    periodic: bool = False,
 ) -> np.ndarray:
     """Encode a peptide sequence with one-hot + physicochemical properties.
 
@@ -547,6 +782,7 @@ def get_encoding_dim(enhanced: bool = False) -> int:
 # Diffusion Model Helper Functions
 # =============================================================================
 
+
 def sequence_to_tokens(sequence: str, max_length: int = 50) -> list[int]:
     """Convert amino acid sequence to token indices for diffusion model.
 
@@ -559,7 +795,7 @@ def sequence_to_tokens(sequence: str, max_length: int = 50) -> list[int]:
     """
     tokens = []
     # Leave room for EOS token
-    for aa in sequence[:max_length - 1]:
+    for aa in sequence[: max_length - 1]:
         if aa in AA_TO_IDX:
             tokens.append(AA_TO_IDX[aa])
     # Add EOS token
@@ -586,7 +822,7 @@ def tokens_to_sequence(tokens: list[int]) -> str:
         if 0 <= t < NUM_AMINO_ACIDS:
             sequence.append(IDX_TO_AA[t])
         # Skip MASK (20) and PAD (21) tokens
-    return ''.join(sequence)
+    return "".join(sequence)
 
 
 def parse_label_encoding(label_str: str, num_labels: int = None) -> np.ndarray:
@@ -613,7 +849,7 @@ def encode_sequence_tokens(
     max_length: int = 50,
     offset: int = 0,
     center: bool = False,
-    periodic: bool = False
+    periodic: bool = False,
 ) -> np.ndarray:
     """Encode a peptide sequence as token indices for nn.Embedding.
 
@@ -663,7 +899,7 @@ class PeptideDataset(Dataset):
         learned_embedding: bool = False,
         random_position: bool = False,
         center: bool = False,
-        periodic: bool = False
+        periodic: bool = False,
     ):
         """
         Args:
@@ -727,7 +963,7 @@ def load_data(
     data_path: str | Path = "data/train.csv",
     test_size: float = 0.1,
     val_size: float = 0.1,
-    random_state: int = 42
+    random_state: int = 42,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Load and split the peptide dataset.
 
@@ -750,15 +986,11 @@ def load_data(
     df["labels"] = df["Label encoding"].apply(parse_label_encoding)
 
     # Split into train/test
-    train_val_df, test_df = train_test_split(
-        df, test_size=test_size, random_state=random_state
-    )
+    train_val_df, test_df = train_test_split(df, test_size=test_size, random_state=random_state)
 
     # Split train into train/val
     val_fraction = val_size / (1 - test_size)
-    train_df, val_df = train_test_split(
-        train_val_df, test_size=val_fraction, random_state=random_state
-    )
+    train_df, val_df = train_test_split(train_val_df, test_size=val_fraction, random_state=random_state)
 
     return train_df, val_df, test_df
 
@@ -778,6 +1010,7 @@ def load_split_data(
     Returns:
         Tuple of (train_df, val_df, test_df) where test_df may be None
     """
+
     def load_and_parse(path: str | Path) -> pd.DataFrame:
         df = pd.read_csv(path)
         df = df.dropna(subset=["Sequence"])
@@ -801,7 +1034,7 @@ def create_dataloaders(
     enhanced: bool = False,
     learned_embedding: bool = False,
     random_position: bool = False,
-    periodic: bool = False
+    periodic: bool = False,
 ) -> tuple[DataLoader, DataLoader, DataLoader | None]:
     """Create PyTorch DataLoaders from dataframes.
 
@@ -834,7 +1067,7 @@ def create_dataloaders(
         enhanced=enhanced,
         learned_embedding=learned_embedding,
         random_position=random_position,  # Only training gets random positioning
-        periodic=periodic
+        periodic=periodic,
     )
     val_dataset = PeptideDataset(
         val_df["Sequence"].tolist(),
@@ -843,21 +1076,11 @@ def create_dataloaders(
         enhanced=enhanced,
         learned_embedding=learned_embedding,
         random_position=False,
-        center=eval_center  # Center sequences for models trained with random_position (non-periodic)
+        center=eval_center,  # Center sequences for models trained with random_position (non-periodic)
     )
 
-    train_loader = DataLoader(
-        train_dataset,
-        batch_size=batch_size,
-        shuffle=True,
-        num_workers=num_workers
-    )
-    val_loader = DataLoader(
-        val_dataset,
-        batch_size=batch_size,
-        shuffle=False,
-        num_workers=num_workers
-    )
+    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=num_workers)
+    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers)
 
     # Test loader is optional
     test_loader = None
@@ -869,13 +1092,8 @@ def create_dataloaders(
             enhanced=enhanced,
             learned_embedding=learned_embedding,
             random_position=False,
-            center=eval_center  # Center sequences for models trained with random_position
+            center=eval_center,  # Center sequences for models trained with random_position
         )
-        test_loader = DataLoader(
-            test_dataset,
-            batch_size=batch_size,
-            shuffle=False,
-            num_workers=num_workers
-        )
+        test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers)
 
     return train_loader, val_loader, test_loader

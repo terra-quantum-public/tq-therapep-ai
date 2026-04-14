@@ -28,7 +28,7 @@ from typing import Literal, Optional
 import numpy as np
 import pandas as pd
 
-from ..data import AMINO_ACIDS, CLASS_MARKOV_MIN_SAMPLES, get_markov_fallback_class
+from ..data import AMINO_ACIDS, get_markov_fallback_class
 from .stats import PeptideStatistics
 
 # Number of function labels (excluding is_therapeutic which is added during combination)
@@ -36,8 +36,14 @@ NUM_FUNCTION_LABELS = 48
 
 
 GenerationMode = Literal[
-    "uniform", "frequency", "position", "class_shuffle", "class_frequency",  # 0th order
-    "markov", "position_markov", "class_markov",  # 1st order
+    "uniform",
+    "frequency",
+    "position",
+    "class_shuffle",
+    "class_frequency",  # 0th order
+    "markov",
+    "position_markov",
+    "class_markov",  # 1st order
     "skipgram",  # Skip-gram Markov for dilated convolutions
     "perturbed",  # Hard negatives from mutated positives
 ]
@@ -61,6 +67,7 @@ for group_name, aas in AA_GROUPS.items():
 @dataclass
 class GeneratorConfig:
     """Configuration for sequence generation."""
+
     mode: GenerationMode = "frequency"
     n_sequences: int = 10000
     random_seed: int = 42
@@ -105,7 +112,7 @@ class NegativeSequenceGenerator:
         else:
             self._active_stats = stats.cumulative
 
-    def generate(self) -> list[str]:
+    def generate(self) -> list[str]:  # noqa: PLR0911
         """Generate sequences based on configured mode.
 
         Returns:
@@ -175,7 +182,7 @@ class NegativeSequenceGenerator:
 
         for _ in range(self.config.n_sequences):
             length = self._sample_length()
-            seq = ''.join(self._rng.choice(aa_list, size=length))
+            seq = "".join(self._rng.choice(aa_list, size=length))
             sequences.append(seq)
 
         return sequences
@@ -196,7 +203,7 @@ class NegativeSequenceGenerator:
         for _ in range(self.config.n_sequences):
             length = self._sample_length()
             indices = self._rng.choice(20, size=length, p=aa_probs)
-            seq = ''.join(aa_list[i] for i in indices)
+            seq = "".join(aa_list[i] for i in indices)
             sequences.append(seq)
 
         return sequences
@@ -216,8 +223,7 @@ class NegativeSequenceGenerator:
 
         if pos_stats is None:
             raise ValueError(
-                "Position statistics not available. "
-                "Regenerate statistics with compute_class_statistics()."
+                "Position statistics not available. Regenerate statistics with compute_class_statistics()."
             )
 
         freq_matrix = pos_stats.frequency_matrix  # (20, max_pos)
@@ -243,7 +249,7 @@ class NegativeSequenceGenerator:
                 aa_idx = self._rng.choice(20, p=probs)
                 seq_indices.append(aa_idx)
 
-            seq = ''.join(aa_list[i] for i in seq_indices)
+            seq = "".join(aa_list[i] for i in seq_indices)
             sequences.append(seq)
 
         return sequences
@@ -280,7 +286,7 @@ class NegativeSequenceGenerator:
                 next_idx = self._rng.choice(20, p=trans_probs)
                 seq_indices.append(next_idx)
 
-            seq = ''.join(aa_list[i] for i in seq_indices)
+            seq = "".join(aa_list[i] for i in seq_indices)
             sequences.append(seq)
 
         return sequences
@@ -334,7 +340,7 @@ class NegativeSequenceGenerator:
                 next_idx = self._rng.choice(20, p=trans_probs)
                 seq_indices.append(next_idx)
 
-            seq = ''.join(aa_list[i] for i in seq_indices)
+            seq = "".join(aa_list[i] for i in seq_indices)
             sequences.append(seq)
 
         return sequences
@@ -353,8 +359,7 @@ class NegativeSequenceGenerator:
         """
         if self.config.source_sequences is None:
             raise ValueError(
-                "class_shuffle mode requires source_sequences in config. "
-                "Provide real sequences from the target class."
+                "class_shuffle mode requires source_sequences in config. Provide real sequences from the target class."
             )
 
         source = self.config.source_sequences
@@ -367,7 +372,7 @@ class NegativeSequenceGenerator:
             # Shuffle the amino acids
             aa_list = list(src_seq)
             self._rng.shuffle(aa_list)
-            sequences.append(''.join(aa_list))
+            sequences.append("".join(aa_list))
 
         return sequences
 
@@ -397,9 +402,6 @@ class NegativeSequenceGenerator:
         class_counts = {name: self.stats.per_class[name].sample_count for name in class_names}
         total_samples = sum(class_counts.values())
         class_probs = np.array([class_counts[c] / total_samples for c in class_names])
-
-        # Fallback to cumulative for global stats
-        cumulative_freq = self.stats.cumulative.aa_frequency.frequencies
 
         sequences = []
         for _ in range(self.config.n_sequences):
@@ -432,7 +434,7 @@ class NegativeSequenceGenerator:
 
             # Sample each position independently from P(AA|class)
             indices = self._rng.choice(20, size=length, p=aa_probs)
-            seq = ''.join(aa_list[i] for i in indices)
+            seq = "".join(aa_list[i] for i in indices)
             sequences.append(seq)
 
         return sequences
@@ -525,7 +527,7 @@ class NegativeSequenceGenerator:
                 next_idx = self._rng.choice(20, p=trans_probs)
                 seq_indices.append(next_idx)
 
-            seq = ''.join(aa_list[i] for i in seq_indices)
+            seq = "".join(aa_list[i] for i in seq_indices)
             sequences.append(seq)
 
         return sequences
@@ -550,8 +552,7 @@ class NegativeSequenceGenerator:
 
         if skipgram_stats is None:
             raise ValueError(
-                "Skip-gram statistics not available. "
-                "Regenerate statistics with compute_class_statistics()."
+                "Skip-gram statistics not available. Regenerate statistics with compute_class_statistics()."
             )
 
         step_sizes = self.config.skipgram_steps or skipgram_stats.step_sizes
@@ -590,7 +591,7 @@ class NegativeSequenceGenerator:
                     prev_idx = seq_indices[pos - 1]
                     seq_indices[pos] = self._rng.choice(20, p=step1_trans[prev_idx])
 
-            seq = ''.join(aa_list[i] for i in seq_indices)
+            seq = "".join(aa_list[i] for i in seq_indices)
             sequences.append(seq)
 
         return sequences
@@ -611,10 +612,7 @@ class NegativeSequenceGenerator:
             List of perturbed sequences
         """
         if self.config.source_sequences is None:
-            raise ValueError(
-                "perturbed mode requires source_sequences in config. "
-                "Provide real sequences to mutate."
-            )
+            raise ValueError("perturbed mode requires source_sequences in config. Provide real sequences to mutate.")
 
         source = self.config.source_sequences
         n_source = len(source)
@@ -628,10 +626,7 @@ class NegativeSequenceGenerator:
             seq_len = len(seq_list)
 
             # Calculate number of mutations
-            n_mutations = max(
-                self.config.min_mutations,
-                int(seq_len * self.config.mutation_rate)
-            )
+            n_mutations = max(self.config.min_mutations, int(seq_len * self.config.mutation_rate))
             # Don't mutate more than 50% of the sequence
             n_mutations = min(n_mutations, seq_len // 2)
 
@@ -644,10 +639,7 @@ class NegativeSequenceGenerator:
 
                 if self.config.prefer_non_conservative:
                     # Get AAs from different groups
-                    other_aas = [
-                        aa for aa in aa_list
-                        if AA_TO_GROUP.get(aa, "special") != original_group
-                    ]
+                    other_aas = [aa for aa in aa_list if AA_TO_GROUP.get(aa, "special") != original_group]
                     if other_aas:
                         seq_list[pos] = self._rng.choice(other_aas)
                     else:
@@ -659,7 +651,7 @@ class NegativeSequenceGenerator:
                     other_aas = [aa for aa in aa_list if aa != original_aa]
                     seq_list[pos] = self._rng.choice(other_aas)
 
-            sequences.append(''.join(seq_list))
+            sequences.append("".join(seq_list))
 
         return sequences
 
@@ -672,13 +664,15 @@ class NegativeSequenceGenerator:
         Returns:
             DataFrame with columns: Sequence, Length, is_therapeutic, source, Label encoding
         """
-        return pd.DataFrame({
-            "Sequence": sequences,
-            "Length": [len(s) for s in sequences],
-            "is_therapeutic": False,
-            "source": f"synthetic_{self.config.mode}",
-            "Label encoding": [str([0] * NUM_FUNCTION_LABELS) for _ in sequences],
-        })
+        return pd.DataFrame(
+            {
+                "Sequence": sequences,
+                "Length": [len(s) for s in sequences],
+                "is_therapeutic": False,
+                "source": f"synthetic_{self.config.mode}",
+                "Label encoding": [str([0] * NUM_FUNCTION_LABELS) for _ in sequences],
+            }
+        )
 
 
 def generate_negative_set(
@@ -719,8 +713,7 @@ def generate_negative_set(
 
     return df
 
-
-def generate_mixed_negative_set(
+def generate_mixed_negative_set(  # noqa: PLR0915 PLR0912
     stats: PeptideStatistics,
     n_uniform: int = 0,
     n_frequency: int = 0,

@@ -17,6 +17,24 @@ from typing import Dict, List, Set, Tuple
 
 from .data import FUNCTION_LABELS
 
+__all__ = [
+    "PostProcessConfig",
+    "CORE_LABELS",
+    "GRAM_SUBLABELS",
+    "CANCER_SUBLABELS",
+    "PARASITE_SUBLABELS",
+    "VIRUS_SUBLABELS",
+    "BACTERIAL_SUBLABELS",
+    "RARE_SPECIFIC_LABELS",
+    "PARENT_MAP",
+    "ANCHOR_LABELS",
+    "OTHER_LABELS",
+    "LabelPostProcessor",
+    "create_probs_dict",
+    "default_postprocessor",
+    "filter_predictions",
+]
+
 
 @dataclass
 class PostProcessConfig:
@@ -31,6 +49,7 @@ class PostProcessConfig:
         enforce_hierarchy: Whether to enforce parent-child label relationships (default: True)
         min_labels: Minimum number of labels to return (default: 0)
     """
+
     core_thresh: float = 0.50
     rare_thresh: float = 0.60
     rare_margin_over_anchor: float = 0.05
@@ -96,9 +115,7 @@ BACTERIAL_SUBLABELS: Set[str] = {
 }
 
 # All rare/specific labels that need anchor validation
-RARE_SPECIFIC_LABELS: Set[str] = (
-    CANCER_SUBLABELS | PARASITE_SUBLABELS | VIRUS_SUBLABELS | BACTERIAL_SUBLABELS
-)
+RARE_SPECIFIC_LABELS: Set[str] = CANCER_SUBLABELS | PARASITE_SUBLABELS | VIRUS_SUBLABELS | BACTERIAL_SUBLABELS
 
 # Parent-child relationships for hierarchy enforcement
 PARENT_MAP: Dict[str, str] = {
@@ -182,10 +199,8 @@ class LabelPostProcessor:
         """
         self.config = config or PostProcessConfig()
 
-    def filter_labels(
-        self,
-        probs: Dict[str, float],
-        return_all_probs: bool = False
+    def filter_labels(  # noqa: PLR0912
+        self, probs: Dict[str, float], return_all_probs: bool = False
     ) -> List[str] | Tuple[List[str], Dict[str, float]]:
         """Filter labels based on hierarchical rules and context-dependent thresholds.
 
@@ -212,10 +227,7 @@ class LabelPostProcessor:
         # 2) Handle Gram sublabels - use relaxed threshold if anchor is present
         antibacterial_p = _get_prob(probs, "Antibacterial")
         antimicrobial_p = _get_prob(probs, "Antimicrobial")
-        has_gram_anchor = (
-            antibacterial_p >= cfg.core_thresh or
-            antimicrobial_p >= cfg.core_thresh
-        )
+        has_gram_anchor = antibacterial_p >= cfg.core_thresh or antimicrobial_p >= cfg.core_thresh
 
         gram_thresh = cfg.sublabel_thresh_with_parent if has_gram_anchor else cfg.core_thresh
         for label in GRAM_SUBLABELS:
@@ -234,10 +246,9 @@ class LabelPostProcessor:
                 # Parent is present - use relaxed sublabel threshold
                 if prob >= cfg.sublabel_thresh_with_parent:
                     keep.add(label)
-            else:
-                # No strong parent - use the rare threshold (but don't require parent!)
-                if prob >= cfg.rare_thresh:
-                    keep.add(label)
+            # No strong parent - use the rare threshold (but don't require parent!)
+            elif prob >= cfg.rare_thresh:
+                keep.add(label)
 
         # 4) Handle other functional labels with core threshold
         for label in OTHER_LABELS:
@@ -261,7 +272,7 @@ class LabelPostProcessor:
             sorted_labels = sorted(
                 [(label, _get_prob(probs, label)) for label in FUNCTION_LABELS],
                 key=lambda x: x[1],
-                reverse=True
+                reverse=True,
             )
             for label, prob in sorted_labels:
                 if label not in keep:
@@ -278,10 +289,7 @@ class LabelPostProcessor:
 
         return result
 
-    def process_predictions(
-        self,
-        all_probs: List[Dict[str, float]]
-    ) -> List[Tuple[List[str], List[float]]]:
+    def process_predictions(self, all_probs: List[Dict[str, float]]) -> List[Tuple[List[str], List[float]]]:
         """Process multiple predictions.
 
         Args:
@@ -293,7 +301,7 @@ class LabelPostProcessor:
         results = []
         for probs in all_probs:
             labels, label_probs = self.filter_labels(probs, return_all_probs=True)
-            results.append((labels, [label_probs[l] for l in labels]))
+            results.append((labels, [label_probs[label] for label in labels]))
         return results
 
 
@@ -316,10 +324,7 @@ def create_probs_dict(probs_array, labels: List[str] = None) -> Dict[str, float]
 default_postprocessor = LabelPostProcessor()
 
 
-def filter_predictions(
-    probs: Dict[str, float],
-    config: PostProcessConfig = None
-) -> List[str]:
+def filter_predictions(probs: Dict[str, float], config: PostProcessConfig = None) -> List[str]:
     """Convenience function to filter predictions with optional config.
 
     Args:
