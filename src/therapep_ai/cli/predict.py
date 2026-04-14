@@ -9,27 +9,48 @@ import sys
 
 import torch
 
-from ..data import encode_sequence, encode_sequence_enhanced, FUNCTION_LABELS
-from ..model import get_model, MultiModel
-from ..postprocess import LabelPostProcessor, PostProcessConfig, create_probs_dict
+from ..data import FUNCTION_LABELS, encode_sequence, encode_sequence_enhanced
+from ..model import MultiModel, get_model
+from ..postprocess import LabelPostProcessor, PostProcessConfig
 from ..predict import parse_fasta, predict_sequences
 
 
 def add_arguments(parser: argparse.ArgumentParser):
     parser.add_argument("input", type=str, help="Input FASTA file")
-    parser.add_argument("--model-path", type=str, default="models/finetuned_v10.pt", help="Path to trained model")
+    parser.add_argument(
+        "--model-path",
+        type=str,
+        default="models/finetuned_v10.pt",
+        help="Path to trained model",
+    )
     parser.add_argument("--threshold", type=float, default=0.5, help="Classification threshold")
     parser.add_argument("--output", type=str, default=None, help="Output CSV file (default: stdout)")
-    parser.add_argument("--top-k", type=int, default=None, help="Show top K predictions per sequence (ignores threshold)")
-    parser.add_argument("--postprocess", action="store_true",
-                        help="Apply hierarchical label filtering with context-dependent thresholds")
-    parser.add_argument("--core-thresh", type=float, default=0.50,
-                        help="Threshold for core/broad labels (default: 0.50)")
-    parser.add_argument("--rare-thresh", type=float, default=0.60,
-                        help="Threshold for rare/specific labels (default: 0.60)")
+    parser.add_argument(
+        "--top-k",
+        type=int,
+        default=None,
+        help="Show top K predictions per sequence (ignores threshold)",
+    )
+    parser.add_argument(
+        "--postprocess",
+        action="store_true",
+        help="Apply hierarchical label filtering with context-dependent thresholds",
+    )
+    parser.add_argument(
+        "--core-thresh",
+        type=float,
+        default=0.50,
+        help="Threshold for core/broad labels (default: 0.50)",
+    )
+    parser.add_argument(
+        "--rare-thresh",
+        type=float,
+        default=0.60,
+        help="Threshold for rare/specific labels (default: 0.60)",
+    )
 
 
-def run(args: argparse.Namespace):
+def run(args: argparse.Namespace):  # noqa: PLR0912 PLR0915
     # Device
     if torch.backends.mps.is_available():
         device = torch.device("mps")
@@ -58,7 +79,7 @@ def run(args: argparse.Namespace):
     model.load_state_dict(checkpoint["model_state_dict"])
 
     if enhanced:
-        print(f"Using enhanced encoding with physicochemical properties", file=sys.stderr)
+        print("Using enhanced encoding with physicochemical properties", file=sys.stderr)
 
     # Parse input
     sequences = parse_fasta(args.input)
@@ -69,12 +90,12 @@ def run(args: argparse.Namespace):
     # Create postprocessor if requested
     postprocessor = None
     if args.postprocess:
-        config = PostProcessConfig(
-            core_thresh=args.core_thresh,
-            rare_thresh=args.rare_thresh
-        )
+        config = PostProcessConfig(core_thresh=args.core_thresh, rare_thresh=args.rare_thresh)
         postprocessor = LabelPostProcessor(config)
-        print(f"Using hierarchical postprocessing (core_thresh={args.core_thresh}, rare_thresh={args.rare_thresh})", file=sys.stderr)
+        print(
+            f"Using hierarchical postprocessing (core_thresh={args.core_thresh}, rare_thresh={args.rare_thresh})",
+            file=sys.stderr,
+        )
 
     # Predict
     seq_list = [seq for _, seq in sequences]
@@ -93,14 +114,18 @@ def run(args: argparse.Namespace):
                 probs = torch.sigmoid(logits).cpu().numpy()
 
                 # Sort by probability
-                sorted_indices = probs.argsort()[::-1][:args.top_k]
+                sorted_indices = probs.argsort()[::-1][: args.top_k]
                 labels = [FUNCTION_LABELS[i] for i in sorted_indices]
                 scores = [float(probs[i]) for i in sorted_indices]
                 results.append((labels, scores))
     else:
         results = predict_sequences(
-            model, seq_list, device, args.threshold,
-            postprocessor=postprocessor, enhanced=enhanced
+            model,
+            seq_list,
+            device,
+            args.threshold,
+            postprocessor=postprocessor,
+            enhanced=enhanced,
         )
 
     # Output

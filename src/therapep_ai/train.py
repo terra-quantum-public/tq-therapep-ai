@@ -5,9 +5,14 @@
 
 import numpy as np
 import torch
-import torch.nn as nn
-from sklearn.metrics import f1_score
 from rich.progress import Progress
+from sklearn.metrics import f1_score
+from torch import nn
+
+__all__ = [
+    "train_epoch",
+    "validate",
+]
 
 
 def train_epoch(
@@ -18,7 +23,7 @@ def train_epoch(
     device: torch.device,
     is_multimodel: bool = False,
     progress: Progress = None,
-    task_id: int = None
+    task_id: int = None,
 ) -> float:
     """Train for one epoch."""
     model.train()
@@ -38,7 +43,7 @@ def train_epoch(
             loss = criterion(outputs, labels)
 
         # Add L1 regularization if model supports it (e.g., PeptideCNNSparse)
-        if hasattr(model, 'get_l1_loss'):
+        if hasattr(model, "get_l1_loss"):
             loss = loss + model.get_l1_loss()
 
         loss.backward()
@@ -53,10 +58,7 @@ def train_epoch(
 
 
 def validate(
-    model: nn.Module,
-    val_loader,
-    criterion: nn.Module,
-    device: torch.device
+    model: nn.Module, val_loader, criterion: nn.Module, device: torch.device
 ) -> tuple[float, float, float, float]:
     """Validate the model.
 
@@ -95,7 +97,7 @@ def validate(
     # Compute F1 scores
     y_pred = np.vstack(all_predictions)
     y_true = np.vstack(all_labels)
-    micro_f1 = f1_score(y_true, y_pred, average='micro', zero_division=0)
-    macro_f1 = f1_score(y_true, y_pred, average='macro', zero_division=0)
+    micro_f1 = f1_score(y_true, y_pred, average="micro", zero_division=0)
+    macro_f1 = f1_score(y_true, y_pred, average="macro", zero_division=0)
 
     return avg_loss, accuracy, micro_f1, macro_f1

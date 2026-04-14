@@ -5,17 +5,22 @@
 
 import numpy as np
 import torch
-import torch.nn as nn
 from sklearn.metrics import (
     f1_score,
+    hamming_loss,
     precision_score,
     recall_score,
-    hamming_loss,
 )
+from torch import nn
 from tqdm import tqdm
 
 from .data import FUNCTION_LABELS
 from .postprocess import LabelPostProcessor, create_probs_dict
+
+__all__ = [
+    "evaluate_model",
+    "print_metrics",
+]
 
 
 def evaluate_model(
@@ -23,7 +28,7 @@ def evaluate_model(
     test_loader,
     device: torch.device,
     threshold: float = 0.5,
-    postprocessor: LabelPostProcessor = None
+    postprocessor: LabelPostProcessor = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Get predictions and true labels.
 

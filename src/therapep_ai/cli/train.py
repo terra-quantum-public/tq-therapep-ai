@@ -10,16 +10,29 @@ from pathlib import Path
 
 import numpy as np
 import torch
-import torch.nn as nn
-from torch.optim import AdamW
-from torch.optim.lr_scheduler import ReduceLROnPlateau
-from rich.progress import Progress, SpinnerColumn, BarColumn, TextColumn, TimeElapsedColumn, MofNCompleteColumn
-from rich.table import Table
 from rich.console import Console
 from rich.panel import Panel
+from rich.progress import (
+    BarColumn,
+    MofNCompleteColumn,
+    Progress,
+    SpinnerColumn,
+    TextColumn,
+    TimeElapsedColumn,
+)
+from rich.table import Table
+from torch import nn
+from torch.optim import AdamW
+from torch.optim.lr_scheduler import ReduceLROnPlateau
 
-from ..data import load_data, load_split_data, create_dataloaders, get_encoding_dim, get_dataset_info
-from ..model import get_model, MultiModel
+from ..data import (
+    create_dataloaders,
+    get_dataset_info,
+    get_encoding_dim,
+    load_data,
+    load_split_data,
+)
+from ..model import MultiModel, get_model
 from ..motifs import MotifVocabulary, create_motif_dataloaders
 from ..train import train_epoch, validate
 
@@ -27,101 +40,288 @@ console = Console()
 
 
 def add_arguments(parser: argparse.ArgumentParser):
-    parser.add_argument("--data", type=str, default="data/combined_dataset.csv", help="Path to combined data file (will be split using --data-seed)")
-    parser.add_argument("--train-data", type=str, default=None, help="Path to pre-split training data CSV")
-    parser.add_argument("--val-data", type=str, default=None, help="Path to pre-split validation data CSV")
-    parser.add_argument("--test-data", type=str, default=None, help="Path to pre-split test data CSV (optional)")
-    parser.add_argument("--model", type=str, default="cnn", choices=["cnn", "cnn-sparse", "cnn-streams", "cnn-seq", "cnn-dilated", "cnn-2d", "cnn-2d-pairwise", "cnn-attn", "mlp", "resnet", "transformer", "transformer-le", "tppred-copy"])
+    parser.add_argument(
+        "--data",
+        type=str,
+        default="data/combined_dataset.csv",
+        help="Path to combined data file (will be split using --data-seed)",
+    )
+    parser.add_argument(
+        "--train-data",
+        type=str,
+        default=None,
+        help="Path to pre-split training data CSV",
+    )
+    parser.add_argument(
+        "--val-data",
+        type=str,
+        default=None,
+        help="Path to pre-split validation data CSV",
+    )
+    parser.add_argument(
+        "--test-data",
+        type=str,
+        default=None,
+        help="Path to pre-split test data CSV (optional)",
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        default="cnn",
+        choices=[
+            "cnn",
+            "cnn-sparse",
+            "cnn-streams",
+            "cnn-seq",
+            "cnn-dilated",
+            "cnn-2d",
+            "cnn-2d-pairwise",
+            "cnn-attn",
+            "mlp",
+            "resnet",
+            "transformer",
+            "transformer-le",
+            "tppred-copy",
+        ],
+    )
     parser.add_argument("--epochs", type=int, default=50)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--output", type=str, default="models/model.pt", help="Output model path")
     parser.add_argument("--checkpoint-every", type=int, default=5, help="Save checkpoint every N epochs")
-    parser.add_argument("--checkpoint-dir", type=str, default="outputs/checkpoints",
-                        help="Directory for epoch checkpoints (default: outputs/checkpoints)")
-    parser.add_argument("--metrics-file", type=str, default="outputs/metrics.json", help="Output metrics JSON file")
+    parser.add_argument(
+        "--checkpoint-dir",
+        type=str,
+        default="outputs/checkpoints",
+        help="Directory for epoch checkpoints (default: outputs/checkpoints)",
+    )
+    parser.add_argument(
+        "--metrics-file",
+        type=str,
+        default="outputs/metrics.json",
+        help="Output metrics JSON file",
+    )
     parser.add_argument("--resume", type=str, default=None, help="Resume training from checkpoint path")
     # CNN architecture hyperparameters
     parser.add_argument("--embedding-dim", type=int, default=64, help="Embedding dimension")
-    parser.add_argument("--num-filters", type=int, default=128, help="Number of CNN filters per kernel size (layer 1)")
-    parser.add_argument("--num-filters2", type=int, default=None, help="Number of CNN filters for layer 2 (defaults to --num-filters)")
+    parser.add_argument(
+        "--num-filters",
+        type=int,
+        default=128,
+        help="Number of CNN filters per kernel size (layer 1)",
+    )
+    parser.add_argument(
+        "--num-filters2",
+        type=int,
+        default=None,
+        help="Number of CNN filters for layer 2 (defaults to --num-filters)",
+    )
     parser.add_argument("--kernel-sizes", type=str, default="3,5,7", help="Comma-separated kernel sizes")
-    parser.add_argument("--fc-dims", type=str, default="256,128", help="Comma-separated FC layer dimensions")
+    parser.add_argument(
+        "--fc-dims",
+        type=str,
+        default="256,128",
+        help="Comma-separated FC layer dimensions",
+    )
     parser.add_argument("--dropout", type=float, default=0.3, help="Dropout rate")
-    parser.add_argument("--pooling", type=str, default="max", choices=["max", "mean", "max+mean"],
-                        help="Pooling strategy: max (default), mean, or max+mean (concatenated)")
-    parser.add_argument("--dilations", type=str, default="2,4", help="Comma-separated dilation rates for cnn-dilated model")
+    parser.add_argument(
+        "--pooling",
+        type=str,
+        default="max",
+        choices=["max", "mean", "max+mean"],
+        help="Pooling strategy: max (default), mean, or max+mean (concatenated)",
+    )
+    parser.add_argument(
+        "--dilations",
+        type=str,
+        default="2,4",
+        help="Comma-separated dilation rates for cnn-dilated model",
+    )
     # L1 regularization for sparse CNN (cnn-sparse)
-    parser.add_argument("--l1-lambda", type=float, default=1e-4, help="L1 regularization strength for cnn-sparse model")
-    parser.add_argument("--l1-target", type=str, default="activations", choices=["activations", "weights"],
-                        help="L1 regularization target: 'activations' (neuron outputs) or 'weights'")
+    parser.add_argument(
+        "--l1-lambda",
+        type=float,
+        default=1e-4,
+        help="L1 regularization strength for cnn-sparse model",
+    )
+    parser.add_argument(
+        "--l1-target",
+        type=str,
+        default="activations",
+        choices=["activations", "weights"],
+        help="L1 regularization target: 'activations' (neuron outputs) or 'weights'",
+    )
     # Input masking for sparse CNN (cnn-sparse) - hides contiguous input regions
-    parser.add_argument("--input-mask-prob", type=float, default=0.0,
-                        help="Probability of applying input masking during training (0=disabled, default)")
-    parser.add_argument("--input-mask-size", type=int, default=2,
-                        help="Size of contiguous regions to mask in input sequence (default: 2)")
-    parser.add_argument("--input-mask-count", type=int, default=3,
-                        help="Number of regions to mask per sequence when masking is applied (default: 3)")
+    parser.add_argument(
+        "--input-mask-prob",
+        type=float,
+        default=0.0,
+        help="Probability of applying input masking during training (0=disabled, default)",
+    )
+    parser.add_argument(
+        "--input-mask-size",
+        type=int,
+        default=2,
+        help="Size of contiguous regions to mask in input sequence (default: 2)",
+    )
+    parser.add_argument(
+        "--input-mask-count",
+        type=int,
+        default=3,
+        help="Number of regions to mask per sequence when masking is applied (default: 3)",
+    )
     # CNN-2D specific hyperparameters
-    parser.add_argument("--n-copies", type=int, default=4, help="Number of copies per kernel size for cnn-2d model")
-    parser.add_argument("--conv2d-channels", type=str, default="128,256", help="Comma-separated 2D conv channel sizes for cnn-2d models")
-    parser.add_argument("--conv2d-kernels", type=str, default="3,3", help="Comma-separated 2D conv kernel sizes for cnn-2d models")
-    parser.add_argument("--interaction", type=str, default="mult", choices=["add", "mult", "diff", "dot", "all"],
-                        help="Pairwise interaction type for cnn-2d-pairwise: add, mult, diff, dot, or all")
-    parser.add_argument("--patience", type=int, default=10, help="Early stopping patience (epochs without improvement)")
-    parser.add_argument("--early-stop-metric", type=str, default="f1", choices=["f1", "loss"],
-                        help="Metric for early stopping: 'f1' (micro F1, higher=better) or 'loss' (lower=better)")
+    parser.add_argument(
+        "--n-copies",
+        type=int,
+        default=4,
+        help="Number of copies per kernel size for cnn-2d model",
+    )
+    parser.add_argument(
+        "--conv2d-channels",
+        type=str,
+        default="128,256",
+        help="Comma-separated 2D conv channel sizes for cnn-2d models",
+    )
+    parser.add_argument(
+        "--conv2d-kernels",
+        type=str,
+        default="3,3",
+        help="Comma-separated 2D conv kernel sizes for cnn-2d models",
+    )
+    parser.add_argument(
+        "--interaction",
+        type=str,
+        default="mult",
+        choices=["add", "mult", "diff", "dot", "all"],
+        help="Pairwise interaction type for cnn-2d-pairwise: add, mult, diff, dot, or all",
+    )
+    parser.add_argument(
+        "--patience",
+        type=int,
+        default=10,
+        help="Early stopping patience (epochs without improvement)",
+    )
+    parser.add_argument(
+        "--early-stop-metric",
+        type=str,
+        default="f1",
+        choices=["f1", "loss"],
+        help="Metric for early stopping: 'f1' (micro F1, higher=better) or 'loss' (lower=better)",
+    )
     parser.add_argument("--seed", type=int, default=None, help="Random seed for model initialization")
-    parser.add_argument("--data-seed", type=int, default=42, help="Random seed for train/val/test split (default: 42)")
-    parser.add_argument("--enhanced", action="store_true",
-                        help="Use enhanced encoding with physicochemical properties (34 dim instead of 20)")
-    parser.add_argument("--learned-embedding", action="store_true",
-                        help="Use learned nn.Embedding instead of fixed encoding (mutually exclusive with --enhanced)")
-    parser.add_argument("--n-models", type=int, default=1,
-                        help="Number of models to train jointly (MultiModel ensemble, default: 1 = single model)")
+    parser.add_argument(
+        "--data-seed",
+        type=int,
+        default=42,
+        help="Random seed for train/val/test split (default: 42)",
+    )
+    parser.add_argument(
+        "--enhanced",
+        action="store_true",
+        help="Use enhanced encoding with physicochemical properties (34 dim instead of 20)",
+    )
+    parser.add_argument(
+        "--learned-embedding",
+        action="store_true",
+        help="Use learned nn.Embedding instead of fixed encoding (mutually exclusive with --enhanced)",
+    )
+    parser.add_argument(
+        "--n-models",
+        type=int,
+        default=1,
+        help="Number of models to train jointly (MultiModel ensemble, default: 1 = single model)",
+    )
     # Label embedding arguments (TPpred-LE inspired)
-    parser.add_argument("--label-embedding", action="store_true",
-                        help="Use label embedding with cross-attention (inspired by TPpred-LE)")
-    parser.add_argument("--label-embed-dim", type=int, default=128,
-                        help="Dimension of label embeddings (default: 128)")
-    parser.add_argument("--label-num-heads", type=int, default=4,
-                        help="Number of attention heads for label embedding (default: 4)")
-    parser.add_argument("--no-label-self-attention", action="store_true",
-                        help="Disable self-attention among labels (function-function attention)")
-    parser.add_argument("--class-weights", type=str, default="medium",
-                        choices=["no", "very_low", "low", "low_medium", "medium", "strong"],
-                        help="Class weighting for BCE loss: "
-                             "no=equal weights, "
-                             "very_low=sqrt+cap2, "
-                             "low=sqrt+cap5, "
-                             "low_medium=sqrt+cap7, "
-                             "medium=sqrt+cap10 (default), "
-                             "strong=sqrt+cap15")
-    parser.add_argument("--random-position", action="store_true",
-                        help="Randomly place sequences at different positions during training "
-                             "to improve position invariance (eliminates N-terminal bias)")
-    parser.add_argument("--periodic", action="store_true",
-                        help="Use periodic/circular positioning and convolutions. "
-                             "When combined with --random-position, sequences can start at any position "
-                             "and wrap around. CNN uses circular padding to read motifs across boundaries.")
+    parser.add_argument(
+        "--label-embedding",
+        action="store_true",
+        help="Use label embedding with cross-attention (inspired by TPpred-LE)",
+    )
+    parser.add_argument(
+        "--label-embed-dim",
+        type=int,
+        default=128,
+        help="Dimension of label embeddings (default: 128)",
+    )
+    parser.add_argument(
+        "--label-num-heads",
+        type=int,
+        default=4,
+        help="Number of attention heads for label embedding (default: 4)",
+    )
+    parser.add_argument(
+        "--no-label-self-attention",
+        action="store_true",
+        help="Disable self-attention among labels (function-function attention)",
+    )
+    parser.add_argument(
+        "--class-weights",
+        type=str,
+        default="medium",
+        choices=["no", "very_low", "low", "low_medium", "medium", "strong"],
+        help="Class weighting for BCE loss: "
+        "no=equal weights, "
+        "very_low=sqrt+cap2, "
+        "low=sqrt+cap5, "
+        "low_medium=sqrt+cap7, "
+        "medium=sqrt+cap10 (default), "
+        "strong=sqrt+cap15",
+    )
+    parser.add_argument(
+        "--random-position",
+        action="store_true",
+        help="Randomly place sequences at different positions during training "
+        "to improve position invariance (eliminates N-terminal bias)",
+    )
+    parser.add_argument(
+        "--periodic",
+        action="store_true",
+        help="Use periodic/circular positioning and convolutions. "
+        "When combined with --random-position, sequences can start at any position "
+        "and wrap around. CNN uses circular padding to read motifs across boundaries.",
+    )
     # Motif embedding arguments
-    parser.add_argument("--motif-embedding", action="store_true",
-                        help="Use motif-based tokenization with learned embeddings. "
-                             "Discovers common motifs from training data and uses them as tokens.")
-    parser.add_argument("--motif-vocab", type=str, default=None,
-                        help="Path to pre-computed motif vocabulary JSON. If not provided, "
-                             "vocabulary will be discovered from training data.")
-    parser.add_argument("--motif-min-support", type=float, default=0.01,
-                        help="Minimum fraction of sequences containing a motif (default: 0.01 = 1%%)")
-    parser.add_argument("--motif-max-motifs", type=int, default=100,
-                        help="Maximum number of motifs to include in vocabulary (default: 100)")
-    parser.add_argument("--motif-min-length", type=int, default=4,
-                        help="Minimum motif length (default: 4)")
-    parser.add_argument("--motif-max-length", type=int, default=10,
-                        help="Maximum motif length (default: 10)")
+    parser.add_argument(
+        "--motif-embedding",
+        action="store_true",
+        help="Use motif-based tokenization with learned embeddings. "
+        "Discovers common motifs from training data and uses them as tokens.",
+    )
+    parser.add_argument(
+        "--motif-vocab",
+        type=str,
+        default=None,
+        help="Path to pre-computed motif vocabulary JSON. If not provided, "
+        "vocabulary will be discovered from training data.",
+    )
+    parser.add_argument(
+        "--motif-min-support",
+        type=float,
+        default=0.01,
+        help="Minimum fraction of sequences containing a motif (default: 0.01 = 1%%)",
+    )
+    parser.add_argument(
+        "--motif-max-motifs",
+        type=int,
+        default=100,
+        help="Maximum number of motifs to include in vocabulary (default: 100)",
+    )
+    parser.add_argument(
+        "--motif-min-length",
+        type=int,
+        default=4,
+        help="Minimum motif length (default: 4)",
+    )
+    parser.add_argument(
+        "--motif-max-length",
+        type=int,
+        default=10,
+        help="Maximum motif length (default: 10)",
+    )
 
 
-def run(args: argparse.Namespace):
+def run(args: argparse.Namespace):  # noqa: PLR0915 PLR0912
     # Parse kernel sizes, FC dims, and dilations
     args.kernel_sizes = tuple(int(k) for k in args.kernel_sizes.split(","))
     args.fc_dims = tuple(int(d) for d in args.fc_dims.split(","))
@@ -172,9 +372,7 @@ def run(args: argparse.Namespace):
     with console.status("[bold blue]Loading data..."):
         if args.train_data and args.val_data:
             # Use pre-split data files
-            train_df, val_df, test_df = load_split_data(
-                args.train_data, args.val_data, test_path=args.test_data
-            )
+            train_df, val_df, test_df = load_split_data(args.train_data, args.val_data, test_path=args.test_data)
             console.print(f"[dim]Using pre-split data: train={args.train_data}, val={args.val_data}[/dim]")
             if args.test_data:
                 console.print(f"[dim]Test data: {args.test_data}[/dim]")
@@ -185,11 +383,7 @@ def run(args: argparse.Namespace):
 
     # Compute dataset info (paths and hashes) for reproducibility tracking
     if args.train_data and args.val_data:
-        dataset_info = get_dataset_info(
-            train_path=args.train_data,
-            val_path=args.val_data,
-            test_path=args.test_data
-        )
+        dataset_info = get_dataset_info(train_path=args.train_data, val_path=args.val_data, test_path=args.test_data)
     else:
         dataset_info = get_dataset_info(data_path=args.data)
 
@@ -202,8 +396,8 @@ def run(args: argparse.Namespace):
     console.print(f"[dim]Model seed: {args.seed}[/dim]")
 
     # Handle learned embedding (mutually exclusive with enhanced)
-    learned_embedding = getattr(args, 'learned_embedding', False)
-    motif_embedding = getattr(args, 'motif_embedding', False)
+    learned_embedding = getattr(args, "learned_embedding", False)
+    motif_embedding = getattr(args, "motif_embedding", False)
 
     if motif_embedding:
         # Motif embedding takes precedence
@@ -214,7 +408,9 @@ def run(args: argparse.Namespace):
         learned_embedding = True  # Motif embedding uses learned embeddings
         args.enhanced = False
     elif learned_embedding and args.enhanced:
-        console.print("[yellow]Warning: --learned-embedding and --enhanced are mutually exclusive. Using learned embedding.[/yellow]")
+        console.print(
+            "[yellow]Warning: --learned-embedding and --enhanced are mutually exclusive. Using learned embedding.[/yellow]"  # noqa: E501
+        )
         args.enhanced = False
 
     # Get input dimension based on encoding type (not used for learned embedding)
@@ -241,7 +437,7 @@ def run(args: argparse.Namespace):
                     min_length=args.motif_min_length,
                     max_length=args.motif_max_length,
                     min_support=args.motif_min_support,
-                    max_motifs=args.motif_max_motifs
+                    max_motifs=args.motif_max_motifs,
                 )
             # Save vocabulary alongside model
             vocab_path = Path(args.output).with_suffix(".vocab.json")
@@ -252,21 +448,27 @@ def run(args: argparse.Namespace):
         console.print(f"[dim]Motif vocabulary: {motif_vocab.num_motifs} motifs, {vocab_size} total tokens[/dim]")
 
     # Create dataloaders
-    random_position = getattr(args, 'random_position', False)
-    periodic = getattr(args, 'periodic', False)
+    random_position = getattr(args, "random_position", False)
+    periodic = getattr(args, "periodic", False)
     if motif_embedding:
         train_loader, val_loader, test_loader = create_motif_dataloaders(
-            train_df, val_df, test_df,
+            train_df,
+            val_df,
+            test_df,
             vocab=motif_vocab,
             batch_size=args.batch_size,
-            random_position=random_position
+            random_position=random_position,
         )
     else:
         train_loader, val_loader, test_loader = create_dataloaders(
-            train_df, val_df, test_df, batch_size=args.batch_size,
-            enhanced=args.enhanced, learned_embedding=learned_embedding,
+            train_df,
+            val_df,
+            test_df,
+            batch_size=args.batch_size,
+            enhanced=args.enhanced,
+            learned_embedding=learned_embedding,
             random_position=random_position,
-            periodic=periodic
+            periodic=periodic,
         )
 
     # Model hyperparameters
@@ -308,7 +510,7 @@ def run(args: argparse.Namespace):
         model_kwargs["input_mask_count"] = args.input_mask_count
 
     # Add label embedding parameters if enabled
-    label_embedding = getattr(args, 'label_embedding', False)
+    label_embedding = getattr(args, "label_embedding", False)
     if label_embedding:
         model_kwargs["label_embed_dim"] = args.label_embed_dim
         model_kwargs["num_heads"] = args.label_num_heads
@@ -316,18 +518,14 @@ def run(args: argparse.Namespace):
 
     # Create single model or MultiModel ensemble
     if args.n_models > 1:
-        model = MultiModel(
-            model_type=args.model,
-            n_models=args.n_models,
-            **model_kwargs
-        ).to(device)
+        model = MultiModel(model_type=args.model, n_models=args.n_models, **model_kwargs).to(device)
     else:
         model = get_model(args.model, label_embedding=label_embedding, **model_kwargs).to(device)
 
     is_multimodel = args.n_models > 1
 
     # Compute class weights based on selected mode
-    class_weight_mode = getattr(args, 'class_weights', 'low')
+    class_weight_mode = getattr(args, "class_weights", "low")
     if class_weight_mode == "no":
         pos_weight = None
     else:
@@ -379,7 +577,10 @@ def run(args: argparse.Namespace):
     early_stop_desc = "micro F1 (higher=better)" if args.early_stop_metric == "f1" else "loss (lower=better)"
     config_table.add_row("Early stop", early_stop_desc)
     if motif_embedding:
-        config_table.add_row("Encoding", f"Motif embedding ({motif_vocab.num_motifs} motifs, {vocab_size} tokens)")
+        config_table.add_row(
+            "Encoding",
+            f"Motif embedding ({motif_vocab.num_motifs} motifs, {vocab_size} tokens)",
+        )
     elif learned_embedding:
         config_table.add_row("Encoding", "Learned embedding (nn.Embedding)")
     elif args.enhanced:
@@ -392,16 +593,31 @@ def run(args: argparse.Namespace):
     config_table.add_row("Data Seed", str(args.data_seed))
     if args.seed is not None:
         config_table.add_row("Model Seed", str(args.seed))
-    weight_desc = {"no": "BCE (equal)", "very_low": "wBCE (sqrt, cap=2)", "low": "wBCE (sqrt, cap=5)", "low_medium": "wBCE (sqrt, cap=7)", "medium": "wBCE (sqrt, cap=10)", "strong": "wBCE (sqrt, cap=15)"}
+    weight_desc = {
+        "no": "BCE (equal)",
+        "very_low": "wBCE (sqrt, cap=2)",
+        "low": "wBCE (sqrt, cap=5)",
+        "low_medium": "wBCE (sqrt, cap=7)",
+        "medium": "wBCE (sqrt, cap=10)",
+        "strong": "wBCE (sqrt, cap=15)",
+    }
     config_table.add_row("Loss", weight_desc[class_weight_mode])
     if random_position:
         config_table.add_row("Augmentation", "Random position (position invariance)")
     if args.model == "cnn-sparse":
         sparse_desc = f"L1={args.l1_lambda} ({args.l1_target})"
         if args.input_mask_prob > 0:
-            sparse_desc += f", mask={args.input_mask_prob:.0%} (size={args.input_mask_size}, count={args.input_mask_count})"
+            sparse_desc += (
+                f", mask={args.input_mask_prob:.0%} (size={args.input_mask_size}, count={args.input_mask_count})"
+            )
         config_table.add_row("Sparsity", sparse_desc)
-    console.print(Panel(config_table, title="[bold]Training Configuration[/bold]", border_style="blue"))
+    console.print(
+        Panel(
+            config_table,
+            title="[bold]Training Configuration[/bold]",
+            border_style="blue",
+        )
+    )
 
     # Loss and optimizer
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
@@ -459,7 +675,7 @@ def run(args: argparse.Namespace):
                 "random_position": random_position,
                 "periodic": periodic,
                 "motif_embedding": motif_embedding,
-            }
+            },
         }
 
     # Create checkpoints directory
@@ -476,15 +692,19 @@ def run(args: argparse.Namespace):
             TextColumn("•"),
             TimeElapsedColumn(),
             console=console,
-            transient=True
+            transient=True,
         ) as progress:
-            task = progress.add_task(
-                "Training",
-                total=len(train_loader),
-                epoch=epoch + 1,
-                epochs=args.epochs
+            task = progress.add_task("Training", total=len(train_loader), epoch=epoch + 1, epochs=args.epochs)
+            train_epoch(
+                model,
+                train_loader,
+                criterion,
+                optimizer,
+                device,
+                is_multimodel,
+                progress,
+                task,
             )
-            train_epoch(model, train_loader, criterion, optimizer, device, is_multimodel, progress, task)
 
         # Evaluate on train and val sets (with dropout disabled for fair comparison)
         with console.status("[bold green]Evaluating..."):
@@ -572,22 +792,25 @@ def run(args: argparse.Namespace):
         # Save checkpoint every N epochs
         if (epoch + 1) % args.checkpoint_every == 0:
             checkpoint_path = checkpoint_dir / f"checkpoint_epoch_{epoch + 1}.pt"
-            torch.save({
-                "epoch": epoch,
-                "model_state_dict": model.state_dict(),
-                "optimizer_state_dict": optimizer.state_dict(),
-                "val_loss": val_loss,
-                "model_type": args.model,
-                "model_hparams": model_hparams,
-                "enhanced": args.enhanced,
-                "learned_embedding": learned_embedding,
-                "label_embedding": label_embedding,
-                "n_models": args.n_models,
-                "random_position": random_position,
-                "periodic": periodic,
-                "motif_embedding": motif_embedding,
-                "dataset_info": dataset_info,
-            }, checkpoint_path)
+            torch.save(
+                {
+                    "epoch": epoch,
+                    "model_state_dict": model.state_dict(),
+                    "optimizer_state_dict": optimizer.state_dict(),
+                    "val_loss": val_loss,
+                    "model_type": args.model,
+                    "model_hparams": model_hparams,
+                    "enhanced": args.enhanced,
+                    "learned_embedding": learned_embedding,
+                    "label_embedding": label_embedding,
+                    "n_models": args.n_models,
+                    "random_position": random_position,
+                    "periodic": periodic,
+                    "motif_embedding": motif_embedding,
+                    "dataset_info": dataset_info,
+                },
+                checkpoint_path,
+            )
             console.print(f"  [dim]Saved checkpoint: {checkpoint_path}[/dim]")
 
         # Checkpoint data (reused for best and latest)
@@ -619,7 +842,9 @@ def run(args: argparse.Namespace):
             best_val_metric = val_micro_f1 if use_f1_stopping else val_loss
             torch.save(checkpoint_data, args.output)
             metric_name = "F1" if use_f1_stopping else "loss"
-            console.print(f"  [bold green]★ New best model saved! (val {metric_name}: {best_val_metric:.4f})[/bold green]")
+            console.print(
+                f"  [bold green]★ New best model saved! (val {metric_name}: {best_val_metric:.4f})[/bold green]"
+            )
             patience_counter = 0
         else:
             patience_counter += 1
@@ -640,7 +865,9 @@ def run(args: argparse.Namespace):
 
     if test_loader is not None:
         with console.status("[bold green]Running test evaluation..."):
-            best_test_loss, best_test_acc, best_test_micro_f1, best_test_macro_f1 = validate(model, test_loader, criterion, device)
+            best_test_loss, best_test_acc, best_test_micro_f1, best_test_macro_f1 = validate(
+                model, test_loader, criterion, device
+            )
 
         # Display final results
         final_table = Table(title="Final Test Results", show_header=True, header_style="bold magenta")

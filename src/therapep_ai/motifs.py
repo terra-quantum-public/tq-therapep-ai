@@ -17,7 +17,15 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from .data import AMINO_ACIDS, AA_TO_IDX, NUM_AMINO_ACIDS
+from .data import AA_TO_IDX, AMINO_ACIDS, NUM_AMINO_ACIDS
+
+__all__ = [
+    "find_common_motifs",
+    "MotifVocabulary",
+    "encode_sequence_motifs",
+    "MotifDataset",
+    "create_motif_dataloaders",
+]
 
 
 def find_common_motifs(
@@ -25,7 +33,7 @@ def find_common_motifs(
     min_length: int = 4,
     max_length: int = 10,
     min_support: float = 0.01,
-    max_motifs: int = 100
+    max_motifs: int = 100,
 ) -> dict[str, int]:
     """
     Find common motifs in sequences using frequency analysis.
@@ -50,7 +58,7 @@ def find_common_motifs(
         seen_in_seq = set()
         for length in range(min_length, min(len(seq) + 1, max_length + 1)):
             for i in range(len(seq) - length + 1):
-                motif = seq[i:i + length]
+                motif = seq[i : i + length]
                 if motif not in seen_in_seq:
                     motif_counts[motif] += 1
                     seen_in_seq.add(motif)
@@ -102,10 +110,7 @@ class MotifVocabulary:
         self._sorted_motifs = sorted(self.motifs.keys(), key=len, reverse=True)
 
         # Create motif to token ID mapping
-        self._motif_to_id = {
-            motif: self.MOTIF_START_ID + i
-            for i, motif in enumerate(self._sorted_motifs)
-        }
+        self._motif_to_id = {motif: self.MOTIF_START_ID + i for i, motif in enumerate(self._sorted_motifs)}
         self._id_to_motif = {v: k for k, v in self._motif_to_id.items()}
 
     @property
@@ -171,15 +176,12 @@ class MotifVocabulary:
             if t == self.PAD_TOKEN_ID:
                 break
             parts.append(self.id_to_token(t))
-        return ''.join(parts)
+        return "".join(parts)
 
     def save(self, path: str | Path):
         """Save vocabulary to JSON file."""
-        data = {
-            "motifs": self.motifs,
-            "version": 1
-        }
-        with open(path, 'w') as f:
+        data = {"motifs": self.motifs, "version": 1}
+        with open(path, "w") as f:
             json.dump(data, f, indent=2)
 
     @classmethod
@@ -196,7 +198,7 @@ class MotifVocabulary:
         min_length: int = 4,
         max_length: int = 10,
         min_support: float = 0.01,
-        max_motifs: int = 100
+        max_motifs: int = 100,
     ) -> "MotifVocabulary":
         """Create vocabulary by discovering motifs from sequences."""
         motifs = find_common_motifs(
@@ -204,7 +206,7 @@ class MotifVocabulary:
             min_length=min_length,
             max_length=max_length,
             min_support=min_support,
-            max_motifs=max_motifs
+            max_motifs=max_motifs,
         )
         return cls(motifs=motifs)
 
@@ -213,22 +215,17 @@ class MotifVocabulary:
         lines = [
             f"MotifVocabulary: {self.vocab_size} tokens",
             f"  - {NUM_AMINO_ACIDS} amino acids",
-            f"  - 1 padding token",
+            "  - 1 padding token",
             f"  - {self.num_motifs} motifs",
             "",
-            "Top 10 motifs by frequency:"
+            "Top 10 motifs by frequency:",
         ]
         for i, (motif, count) in enumerate(list(self.motifs.items())[:10]):
-            lines.append(f"  {i+1}. {motif} (n={count})")
-        return '\n'.join(lines)
+            lines.append(f"  {i + 1}. {motif} (n={count})")
+        return "\n".join(lines)
 
 
-def encode_sequence_motifs(
-    sequence: str,
-    vocab: MotifVocabulary,
-    max_length: int = 50,
-    offset: int = 0
-) -> np.ndarray:
+def encode_sequence_motifs(sequence: str, vocab: MotifVocabulary, max_length: int = 50, offset: int = 0) -> np.ndarray:
     """
     Encode a sequence using motif tokenization.
 
@@ -251,7 +248,7 @@ def encode_sequence_motifs(
     n_tokens = min(len(tokens), available_space)
 
     # Place tokens at offset
-    result[offset:offset + n_tokens] = tokens[:n_tokens]
+    result[offset : offset + n_tokens] = tokens[:n_tokens]
 
     return result
 
@@ -265,7 +262,7 @@ class MotifDataset(Dataset):
         labels: np.ndarray,
         vocab: MotifVocabulary,
         max_length: int = 50,
-        random_position: bool = False
+        random_position: bool = False,
     ):
         """
         Args:
@@ -300,7 +297,7 @@ class MotifDataset(Dataset):
         # Create padded token array
         result = np.full(self.max_length, self.vocab.PAD_TOKEN_ID, dtype=np.int64)
         n_tokens = min(len(tokens), self.max_length - offset)
-        result[offset:offset + n_tokens] = tokens[:n_tokens]
+        result[offset : offset + n_tokens] = tokens[:n_tokens]
 
         label = self.labels[idx]
         return torch.tensor(result), torch.tensor(label)
@@ -314,38 +311,28 @@ def create_motif_dataloaders(
     batch_size: int = 64,
     max_length: int = 50,
     num_workers: int = 0,
-    random_position: bool = False
+    random_position: bool = False,
 ):
     """Create DataLoaders using motif-based tokenization."""
-    from torch.utils.data import DataLoader
+    from torch.utils.data import DataLoader  # noqa: PLC0415
 
     train_dataset = MotifDataset(
         train_df["Sequence"].tolist(),
         np.stack(train_df["labels"].values),
         vocab,
         max_length,
-        random_position=random_position
+        random_position=random_position,
     )
     val_dataset = MotifDataset(
         val_df["Sequence"].tolist(),
         np.stack(val_df["labels"].values),
         vocab,
         max_length,
-        random_position=False
+        random_position=False,
     )
 
-    train_loader = DataLoader(
-        train_dataset,
-        batch_size=batch_size,
-        shuffle=True,
-        num_workers=num_workers
-    )
-    val_loader = DataLoader(
-        val_dataset,
-        batch_size=batch_size,
-        shuffle=False,
-        num_workers=num_workers
-    )
+    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=num_workers)
+    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers)
 
     # Test loader is optional
     test_loader = None
@@ -355,13 +342,8 @@ def create_motif_dataloaders(
             np.stack(test_df["labels"].values),
             vocab,
             max_length,
-            random_position=False
+            random_position=False,
         )
-        test_loader = DataLoader(
-            test_dataset,
-            batch_size=batch_size,
-            shuffle=False,
-            num_workers=num_workers
-        )
+        test_loader = DataLoader(test_dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers)
 
     return train_loader, val_loader, test_loader

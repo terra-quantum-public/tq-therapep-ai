@@ -7,25 +7,46 @@ import argparse
 
 import torch
 
-from ..data import load_data, create_dataloaders, get_encoding_dim
-from ..model import get_model, MultiModel
-from ..postprocess import LabelPostProcessor, PostProcessConfig
+from ..data import create_dataloaders, get_encoding_dim, load_data
 from ..evaluate import evaluate_model, print_metrics
+from ..model import MultiModel, get_model
+from ..postprocess import LabelPostProcessor, PostProcessConfig
 
 
 def add_arguments(parser: argparse.ArgumentParser):
     parser.add_argument("--data", type=str, default="data/test.csv", help="Path to data file")
-    parser.add_argument("--model-path", type=str, default="models/finetuned_v10.pt", help="Path to trained model")
+    parser.add_argument(
+        "--model-path",
+        type=str,
+        default="models/finetuned_v10.pt",
+        help="Path to trained model",
+    )
     parser.add_argument("--batch-size", type=int, default=64)
-    parser.add_argument("--split", type=str, default="test", choices=["val", "test"],
-                        help="Which split to evaluate on: 'val' for validation, 'test' for test (default: test)")
+    parser.add_argument(
+        "--split",
+        type=str,
+        default="test",
+        choices=["val", "test"],
+        help="Which split to evaluate on: 'val' for validation, 'test' for test (default: test)",
+    )
     parser.add_argument("--threshold", type=float, default=0.5, help="Classification threshold")
-    parser.add_argument("--postprocess", action="store_true",
-                        help="Apply hierarchical label filtering with context-dependent thresholds")
-    parser.add_argument("--core-thresh", type=float, default=0.50,
-                        help="Threshold for core/broad labels (default: 0.50)")
-    parser.add_argument("--rare-thresh", type=float, default=0.60,
-                        help="Threshold for rare/specific labels (default: 0.60)")
+    parser.add_argument(
+        "--postprocess",
+        action="store_true",
+        help="Apply hierarchical label filtering with context-dependent thresholds",
+    )
+    parser.add_argument(
+        "--core-thresh",
+        type=float,
+        default=0.50,
+        help="Threshold for core/broad labels (default: 0.50)",
+    )
+    parser.add_argument(
+        "--rare-thresh",
+        type=float,
+        default=0.60,
+        help="Threshold for rare/specific labels (default: 0.60)",
+    )
 
 
 def run(args: argparse.Namespace):
@@ -87,10 +108,7 @@ def run(args: argparse.Namespace):
     # Create postprocessor if requested
     postprocessor = None
     if args.postprocess:
-        config = PostProcessConfig(
-            core_thresh=args.core_thresh,
-            rare_thresh=args.rare_thresh
-        )
+        config = PostProcessConfig(core_thresh=args.core_thresh, rare_thresh=args.rare_thresh)
         postprocessor = LabelPostProcessor(config)
         print(f"\nUsing hierarchical postprocessing (core_thresh={args.core_thresh}, rare_thresh={args.rare_thresh})")
 

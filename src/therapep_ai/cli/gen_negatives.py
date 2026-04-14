@@ -9,6 +9,7 @@ Usage:
 
 Available types: uniform, markov, position_markov, class_frequency, perturbed
 """
+
 import argparse
 import sys
 from pathlib import Path
@@ -16,7 +17,6 @@ from pathlib import Path
 import pandas as pd
 
 from .. import PeptideStatistics, generate_mixed_negative_set
-
 
 VALID_TYPES = ["uniform", "markov", "position_markov", "class_frequency", "perturbed"]
 
@@ -26,43 +26,38 @@ def add_arguments(parser: argparse.ArgumentParser):
         "--types",
         type=str,
         required=True,
-        help=f"Comma-separated list of negative types: {','.join(VALID_TYPES)}"
+        help=f"Comma-separated list of negative types: {','.join(VALID_TYPES)}",
     )
     parser.add_argument(
         "--ratio",
         type=float,
         default=2.0,
-        help="Negative-to-positive ratio (default: 2.0 for 1:2)"
+        help="Negative-to-positive ratio (default: 2.0 for 1:2)",
     )
     parser.add_argument(
         "--output",
         type=str,
         required=True,
-        help="Output directory for negative_sequences.csv"
+        help="Output directory for negative_sequences.csv",
     )
     parser.add_argument(
         "--mutation-rate",
         type=float,
         default=0.5,
-        help="Mutation rate for perturbed type (default: 0.5)"
+        help="Mutation rate for perturbed type (default: 0.5)",
     )
-    parser.add_argument(
-        "--seed",
-        type=int,
-        default=42,
-        help="Random seed for reproducibility"
-    )
+    parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility")
     parser.add_argument(
         "--statistics",
         type=str,
         default="data/peptide_statistics.json",
-        help="Path to peptide statistics JSON (default: data/peptide_statistics.json)"
+        help="Path to peptide statistics JSON (default: data/peptide_statistics.json)",
     )
     parser.add_argument(
         "--positive-data",
         type=str,
         default="data/main.xlsx",
-        help="Path to positive sequences Excel file (default: data/main.xlsx)"
+        help="Path to positive sequences Excel file (default: data/main.xlsx)",
     )
 
 
@@ -88,7 +83,7 @@ def run(args: argparse.Namespace):
     # Load positive sequences for collision checking and perturbation
     print("Loading positive sequences...")
     pos_df = pd.read_excel(args.positive_data)
-    pos_df = pos_df[pos_df["Is_natural_peptide"] == True]
+    pos_df = pos_df[pos_df["Is_natural_peptide"] == True]  # noqa: E712
     positive_sequences = set(pos_df["Sequence"].values)
     positive_list = list(positive_sequences)
     print(f"  Loaded {len(positive_sequences)} unique positive sequences")
@@ -98,7 +93,7 @@ def run(args: argparse.Namespace):
     n_types = len(types)
     n_per_type = total_negatives // n_types
 
-    print(f"\nGenerating negatives...")
+    print("\nGenerating negatives...")
     print(f"  Ratio: 1:{args.ratio}")
     print(f"  Total negatives: ~{n_per_type * n_types}")
     print(f"  Types: {types}")
@@ -135,9 +130,7 @@ def run(args: argparse.Namespace):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Generate negative dataset with configurable types and ratios"
-    )
+    parser = argparse.ArgumentParser(description="Generate negative dataset with configurable types and ratios")
     add_arguments(parser)
     run(parser.parse_args())
 
