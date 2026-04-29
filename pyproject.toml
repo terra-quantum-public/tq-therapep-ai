@@ -1,6 +1,6 @@
 [project]
-name = "therapep-ai"
-version = "0.1.0-dev.2"
+name = "tq-therapep-ai"
+version = "0.1.0"
 description = "ML model for predicting therapeutic peptide function from sequences"
 readme = "README.md"
 requires-python = ">=3.11,<=3.15"
@@ -74,6 +74,9 @@ quote-style = "double"
 indent-style = "space"
 skip-magic-trailing-comma = false
 line-ending = "auto"
+
+[tool.uv.build-backend]
+module-name = "therapep_ai"
 
 [build-system]
 requires = ["uv_build>=0.11.4,<0.12"]

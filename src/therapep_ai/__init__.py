@@ -330,4 +330,4 @@ from .train import (
     validate as validate,
 )
 
-VERSION = metadata.version("therapep-ai")
+VERSION = metadata.version("tq-therapep-ai")

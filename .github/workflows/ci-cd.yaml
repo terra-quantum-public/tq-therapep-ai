@@ -79,7 +79,7 @@ jobs:
           python -m venv .venv-cpu
           source .venv-cpu/bin/activate
           
-          pip install therapep-ai[cpu] --find-links dist
+          pip install tq-therapep-ai[cpu] --find-links dist
 
           therapep-ai --help
           
@@ -95,7 +95,7 @@ jobs:
         run: |
           python -m venv .venv-gpu
           source .venv-gpu/bin/activate
-          pip install therapep-ai[gpu] --find-links dist
+          pip install tq-therapep-ai[gpu] --find-links dist
           
           therapep-ai --help
           
