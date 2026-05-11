@@ -56,8 +56,8 @@ def add_arguments(parser: argparse.ArgumentParser):
     parser.add_argument(
         "--positive-data",
         type=str,
-        default="data/main.xlsx",
-        help="Path to positive sequences Excel file (default: data/main.xlsx)",
+        default="data/positive-sequences.xlsx",
+        help="Path to positive sequences Excel file (default: data/positive-sequences.xlsx)",
     )
 
 

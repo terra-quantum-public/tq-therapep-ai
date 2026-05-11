@@ -7,21 +7,21 @@ Multi-label classification of therapeutic peptide functions from amino acid sequ
 ### CPU
 
 ```bash
-pip install "therapep-ai[cpu]" --extra-index-url https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple
+pip install "tq-therapep-ai[cpu]" --extra-index-url https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple
 ```
 
 ### GPU (CUDA 12.4)
 
 **pip**
 ```bash
-pip install "therapep-ai[gpu]" \
+pip install "tq-therapep-ai[gpu]" \
     --extra-index-url https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple \
     --extra-index-url https://download.pytorch.org/whl/cu124
 ```
 
 **uv**
 ```bash
-uv pip install "therapep-ai[gpu]" \
+uv pip install "tq-therapep-ai[gpu]" \
     --extra-index-url https://europe-python.pkg.dev/bright-primacy-486519-b9/tq-public/simple \
     --extra-index-url https://download.pytorch.org/whl/cu124
 ```
@@ -37,7 +37,7 @@ Download the following files from the [GitHub releases page](https://github.com/
 | `test.csv` | Test split (16,537 sequences) | `data/test.csv` |
 | `positive-sequences.xlsx` | TheraPepDB positive sequences | `data/positive-sequences.xlsx` |
 | `peptide_statistics.json` | Precomputed sequence statistics for negative generation | `data/peptide_statistics.json` |
-| `finetuned_v10_sparse.pt` | Pretrained model checkpoint | `models/finetuned_v10_sparse.pt` |
+| `finetuned_v10.pt` | Pretrained model checkpoint | `models/finetuned_v10.pt` |
 
 ## Data
 
@@ -72,7 +72,7 @@ therapep-ai gen-negatives \
 Predict therapeutic functions for peptide sequences in a FASTA file:
 
 ```bash
-therapep-ai predict input.fasta --model-path models/finetuned_v10_sparse.pt
+therapep-ai predict input.fasta --model-path models/finetuned_v10.pt
 ```
 
 Options:
@@ -130,7 +130,7 @@ Evaluate a trained model on the test set:
 
 ```bash
 therapep-ai evaluate \
-    --model-path models/finetuned_v10_sparse.pt \
+    --model-path models/finetuned_v10.pt \
     --data data/test.csv \
     --split test
 ```

@@ -5,6 +5,8 @@
 
 import argparse
 
+from .download import add_arguments as add_download_args
+from .download import run as run_download
 from .evaluate import add_arguments as add_evaluate_args
 from .evaluate import run as run_evaluate
 from .gen_negatives import (
@@ -19,6 +21,7 @@ from .train import add_arguments as add_train_args
 from .train import run as run_train
 
 _COMMANDS = {
+    "download": (add_download_args, run_download),
     "predict": (add_predict_args, run_predict),
     "train": (add_train_args, run_train),
     "evaluate": (add_evaluate_args, run_evaluate),
@@ -33,6 +36,7 @@ def main():
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    subparsers.add_parser("download", help="Download required model and data files from GitHub releases")
     subparsers.add_parser("predict", help="Predict peptide functions from a FASTA file")
     subparsers.add_parser("train", help="Train a peptide function predictor")
     subparsers.add_parser("evaluate", help="Evaluate a trained model")
