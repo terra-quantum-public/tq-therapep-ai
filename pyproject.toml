@@ -47,7 +47,7 @@ url = "https://download.pytorch.org/whl/cu124"
 therapep-ai = "therapep_ai.cli.main:main"
 
 [dependency-groups]
-dev = ["ruff>=0.9"]
+dev = ["ruff>=0.15.16"]
 
 [tool.ruff]
 line-length = 120
